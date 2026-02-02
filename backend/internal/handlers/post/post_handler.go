@@ -2,23 +2,28 @@ package post
 
 import (
 	"fmt"
+	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/authorization"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/common"
-	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
+	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/services"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/utils"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"strconv"
 )
 
-// Handler holds the datastore
+// Handler holds the datastore and service
 type Handler struct {
 	*common.Handler
+	postService *services.PostService
 }
 
 // NewHandler creates a new handler
 func NewHandler(db database.Datastore) *Handler {
-	return &Handler{common.NewHandler(db)}
+	return &Handler{
+		Handler:     common.NewHandler(db),
+		postService: services.NewPostService(db),
+	}
 }
 
 func (h *Handler) CreatePost(c *gin.Context) {
@@ -37,25 +42,14 @@ func (h *Handler) CreatePost(c *gin.Context) {
 		return
 	}
 
-	user, _ := c.Get("user")
-
-	// Get the current post count for this thread to set PostNumber
-	thread, err := h.DB.GetThreadByID(uint(threadID))
+	user, err := utils.GetAuthenticatedUser(c)
 	if err != nil {
-		utils.RespondWithError(c, http.StatusNotFound, "Thread not found")
+		utils.RespondWithError(c, http.StatusUnauthorized, err.Error())
 		return
 	}
 
-	post := models.Post{
-		Content:    body.Content,
-		UserID:     user.(*models.User).ID,
-		ThreadID:   uint(threadID),
-		PostNumber: thread.PostCount + 1, // Next post number
-		IsDeleted:  false,
-	}
-
-	err = h.DB.CreatePost(&post)
-
+	// Use service layer for atomic operation (creates post + updates counters)
+	post, err := h.postService.CreatePost(user.ID, uint(threadID), body.Content)
 	if err != nil {
 		utils.RespondWithError(c, http.StatusInternalServerError, "Failed to create post")
 		return
@@ -104,9 +98,16 @@ func (h *Handler) UpdatePost(c *gin.Context) {
 		return
 	}
 
-	user, _ := c.Get("user")
-	if post.UserID != user.(*models.User).ID {
-		utils.RespondWithError(c, http.StatusUnauthorized, "Unauthorized")
+	user, err := utils.GetAuthenticatedUser(c)
+	if err != nil {
+		utils.RespondWithError(c, http.StatusUnauthorized, err.Error())
+		return
+	}
+
+	// Check authorization with RBAC
+	checker := authorization.NewChecker()
+	if !checker.CanUpdatePost(user, post) {
+		utils.RespondWithError(c, http.StatusForbidden, "You don't have permission to update this post")
 		return
 	}
 
@@ -135,14 +136,21 @@ func (h *Handler) DeletePost(c *gin.Context) {
 		return
 	}
 
-	user, _ := c.Get("user")
-	if post.UserID != user.(*models.User).ID {
-		utils.RespondWithError(c, http.StatusUnauthorized, "Unauthorized")
+	user, err := utils.GetAuthenticatedUser(c)
+	if err != nil {
+		utils.RespondWithError(c, http.StatusUnauthorized, err.Error())
 		return
 	}
 
-	err = h.DB.DeletePost(post)
+	// Check authorization with RBAC
+	checker := authorization.NewChecker()
+	if !checker.CanDeletePost(user, post) {
+		utils.RespondWithError(c, http.StatusForbidden, "You don't have permission to delete this post")
+		return
+	}
 
+	// Use service layer for atomic operation (deletes post + updates counters)
+	err = h.postService.DeletePost(uint(id))
 	if err != nil {
 		utils.RespondWithError(c, http.StatusInternalServerError, "Failed to delete post")
 		return

@@ -62,11 +62,24 @@ func (h *Handler) CreateModerationLog(c *gin.Context) {
 }
 
 func (h *Handler) GetModerationLogs(c *gin.Context) {
-	moderationLogs, err := h.DB.GetModerationLogs()
+	// Parse pagination parameters
+	var params models.PaginationParams
+	if err := c.ShouldBindQuery(&params); err != nil {
+		// Use defaults if parsing fails
+		params = models.NewPaginationParams(1, 20)
+	} else {
+		// Validate and apply defaults
+		params = models.NewPaginationParams(params.Page, params.PerPage)
+	}
+
+	// Get paginated moderation logs
+	moderationLogs, total, err := h.DB.GetModerationLogsPaginated(params)
 	if err != nil {
 		utils.RespondWithError(c, http.StatusInternalServerError, "Failed to get moderation logs")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"moderation_logs": moderationLogs})
+	// Return paginated result
+	result := models.NewPaginatedResult(moderationLogs, params, total)
+	c.JSON(http.StatusOK, result)
 }

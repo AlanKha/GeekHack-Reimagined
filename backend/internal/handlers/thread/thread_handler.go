@@ -1,24 +1,29 @@
 package thread
 
 import (
+	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/authorization"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/common"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
+	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/services"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/utils"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"strconv"
-	"time"
 )
 
-// Handler holds the datastore
+// Handler holds the datastore and service
 type Handler struct {
 	*common.Handler
+	threadService *services.ThreadService
 }
 
 // NewHandler creates a new handler
 func NewHandler(db database.Datastore) *Handler {
-	return &Handler{common.NewHandler(db)}
+	return &Handler{
+		Handler:       common.NewHandler(db),
+		threadService: services.NewThreadService(db),
+	}
 }
 
 func (h *Handler) CreateThread(c *gin.Context) {
@@ -33,22 +38,14 @@ func (h *Handler) CreateThread(c *gin.Context) {
 		return
 	}
 
-	user, _ := c.Get("user")
-	now := time.Now()
-
-	thread := models.Thread{
-		Title:        body.Title,
-		Content:      body.Content,
-		UserID:       user.(*models.User).ID,
-		CategoryID:   body.CategoryID,
-		PostCount:    1, // Original post counts as 1
-		ReplyCount:   0,
-		LastActivity: now,
-		IsActive:     true,
+	user, err := utils.GetAuthenticatedUser(c)
+	if err != nil {
+		utils.RespondWithError(c, http.StatusUnauthorized, err.Error())
+		return
 	}
 
-	err := h.DB.CreateThread(&thread)
-
+	// Use service layer for atomic operation (creates thread + updates counters)
+	thread, err := h.threadService.CreateThread(user.ID, body.CategoryID, body.Title, body.Content)
 	if err != nil {
 		utils.RespondWithError(c, http.StatusInternalServerError, "Failed to create thread")
 		return
@@ -58,7 +55,28 @@ func (h *Handler) CreateThread(c *gin.Context) {
 }
 
 func (h *Handler) GetThreads(c *gin.Context) {
-	threads, err := h.DB.GetThreads()
+	// Parse pagination parameters
+	var params models.PaginationParams
+	if err := c.ShouldBindQuery(&params); err != nil {
+		// Use defaults if parsing fails
+		params = models.NewPaginationParams(1, 20)
+	} else {
+		// Validate and apply defaults
+		params = models.NewPaginationParams(params.Page, params.PerPage)
+	}
+
+	// Parse optional category filter
+	var categoryID *uint
+	if categoryIDStr := c.Query("category_id"); categoryIDStr != "" {
+		parsed, err := strconv.ParseUint(categoryIDStr, 10, 32)
+		if err == nil {
+			catID := uint(parsed)
+			categoryID = &catID
+		}
+	}
+
+	// Get paginated threads (using service)
+	threads, total, err := h.threadService.GetThreadsPaginated(params, categoryID)
 	if err != nil {
 		utils.RespondWithError(c, http.StatusInternalServerError, "Failed to get threads")
 		return
@@ -70,7 +88,9 @@ func (h *Handler) GetThreads(c *gin.Context) {
 		summaries[i] = thread.ToSummary()
 	}
 
-	c.JSON(http.StatusOK, gin.H{"threads": summaries})
+	// Return paginated result
+	result := models.NewPaginatedResult(summaries, params, total)
+	c.JSON(http.StatusOK, result)
 }
 
 func (h *Handler) GetThread(c *gin.Context) {
@@ -114,9 +134,16 @@ func (h *Handler) UpdateThread(c *gin.Context) {
 		return
 	}
 
-	user, _ := c.Get("user")
-	if thread.UserID != user.(*models.User).ID {
-		utils.RespondWithError(c, http.StatusUnauthorized, "Unauthorized")
+	user, err := utils.GetAuthenticatedUser(c)
+	if err != nil {
+		utils.RespondWithError(c, http.StatusUnauthorized, err.Error())
+		return
+	}
+
+	// Check authorization with RBAC
+	checker := authorization.NewChecker()
+	if !checker.CanUpdateThread(user, thread) {
+		utils.RespondWithError(c, http.StatusForbidden, "You don't have permission to update this thread")
 		return
 	}
 
@@ -147,14 +174,21 @@ func (h *Handler) DeleteThread(c *gin.Context) {
 		return
 	}
 
-	user, _ := c.Get("user")
-	if thread.UserID != user.(*models.User).ID {
-		utils.RespondWithError(c, http.StatusUnauthorized, "Unauthorized")
+	user, err := utils.GetAuthenticatedUser(c)
+	if err != nil {
+		utils.RespondWithError(c, http.StatusUnauthorized, err.Error())
 		return
 	}
 
-	err = h.DB.DeleteThread(thread)
+	// Check authorization with RBAC
+	checker := authorization.NewChecker()
+	if !checker.CanDeleteThread(user, thread) {
+		utils.RespondWithError(c, http.StatusForbidden, "You don't have permission to delete this thread")
+		return
+	}
 
+	// Use service layer for atomic operation (deletes thread + updates counters)
+	err = h.threadService.DeleteThread(uint(id))
 	if err != nil {
 		utils.RespondWithError(c, http.StatusInternalServerError, "Failed to delete thread")
 		return

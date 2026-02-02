@@ -2,6 +2,8 @@ package database
 
 import (
 	"fmt"
+	"time"
+
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -15,11 +17,33 @@ type DBClient struct {
 
 // NewDBClient creates a new database client
 func NewDBClient() (Datastore, error) {
-	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=5432 sslmode=require",
-		os.Getenv("SUPABASE_HOST"),
-		os.Getenv("SUPABASE_USER"),
-		os.Getenv("SUPABASE_PASSWORD"),
-		os.Getenv("SUPABASE_DB"))
+	// Use local PostgreSQL configuration instead of Supabase
+	dbHost := os.Getenv("DB_HOST")
+	dbUser := os.Getenv("DB_USER")
+	dbPassword := os.Getenv("DB_PASSWORD")
+	dbName := os.Getenv("DB_NAME")
+	dbPort := os.Getenv("DB_PORT")
+
+	// Default to local development values if not set
+	if dbHost == "" {
+		dbHost = "localhost"
+	}
+	if dbUser == "" {
+		dbUser = "geekhack"
+	}
+	if dbPassword == "" {
+		dbPassword = "geekhack_dev_password"
+	}
+	if dbName == "" {
+		dbName = "geekhack"
+	}
+	if dbPort == "" {
+		dbPort = "5432"
+	}
+
+	// Use sslmode=disable for local development
+	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%s sslmode=disable",
+		dbHost, dbUser, dbPassword, dbName, dbPort)
 
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
@@ -27,6 +51,26 @@ func NewDBClient() (Datastore, error) {
 	}
 
 	fmt.Println("Connection Opened to Database")
+
+	// Configure connection pool for optimal performance
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+
+	// SetMaxIdleConns sets the maximum number of connections in the idle connection pool
+	sqlDB.SetMaxIdleConns(10)
+
+	// SetMaxOpenConns sets the maximum number of open connections to the database
+	sqlDB.SetMaxOpenConns(100)
+
+	// SetConnMaxLifetime sets the maximum amount of time a connection may be reused
+	sqlDB.SetConnMaxLifetime(time.Hour)
+
+	// SetConnMaxIdleTime sets the maximum amount of time a connection may be idle
+	sqlDB.SetConnMaxIdleTime(10 * time.Minute)
+
+	fmt.Println("Connection Pool Configured (MaxIdle: 10, MaxOpen: 100)")
 	err = db.AutoMigrate(
 		&models.User{},
 		&models.Category{},
@@ -61,11 +105,39 @@ func (c *DBClient) CreateThread(thread *models.Thread) error {
 	return c.DB.Create(thread).Error
 }
 
-// GetThreads retrieves all threads
+// GetThreads retrieves all threads (deprecated - use GetThreadsPaginated)
 func (c *DBClient) GetThreads() ([]models.Thread, error) {
 	var threads []models.Thread
 	result := c.DB.Preload("User").Find(&threads)
 	return threads, result.Error
+}
+
+// GetThreadsPaginated retrieves threads with pagination and optional filtering
+func (c *DBClient) GetThreadsPaginated(pagination models.PaginationParams, categoryID *uint) ([]models.Thread, int64, error) {
+	var threads []models.Thread
+	var total int64
+
+	query := c.DB.Model(&models.Thread{})
+
+	// Filter by category if provided
+	if categoryID != nil {
+		query = query.Where("category_id = ?", *categoryID)
+	}
+
+	// Count total before pagination
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// Apply pagination and sorting (newest first, pinned threads at top)
+	result := query.
+		Order("pinned DESC, last_activity DESC").
+		Offset(pagination.Offset()).
+		Limit(pagination.Limit()).
+		Preload("User").
+		Find(&threads)
+
+	return threads, total, result.Error
 }
 
 // GetThreadByID retrieves a thread by ID
@@ -165,9 +237,29 @@ func (c *DBClient) CreateModerationLog(moderationLog *models.ModerationLog) erro
 	return c.DB.Create(moderationLog).Error
 }
 
-// GetModerationLogs retrieves all moderation logs
+// GetModerationLogs retrieves all moderation logs (deprecated - use GetModerationLogsPaginated)
 func (c *DBClient) GetModerationLogs() ([]models.ModerationLog, error) {
 	var moderationLogs []models.ModerationLog
 	result := c.DB.Find(&moderationLogs)
 	return moderationLogs, result.Error
+}
+
+// GetModerationLogsPaginated retrieves moderation logs with pagination
+func (c *DBClient) GetModerationLogsPaginated(pagination models.PaginationParams) ([]models.ModerationLog, int64, error) {
+	var moderationLogs []models.ModerationLog
+	var total int64
+
+	// Count total
+	if err := c.DB.Model(&models.ModerationLog{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// Apply pagination and sorting (newest first)
+	result := c.DB.
+		Order("created_at DESC").
+		Offset(pagination.Offset()).
+		Limit(pagination.Limit()).
+		Find(&moderationLogs)
+
+	return moderationLogs, total, result.Error
 }

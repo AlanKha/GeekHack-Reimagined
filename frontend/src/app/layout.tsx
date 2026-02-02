@@ -1,16 +1,15 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
-import Sidebar from '@/components/Sidebar';
-import Header from '@/components/Header';
-import { AuthProvider } from '@/context/AuthContext';
+import Providers from '@/components/providers/Providers';
+import Layout from '@/components/layout/Layout';
 
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'Geekhack - Keyboard Enthusiasts',
+  title: 'GeekHack Reimagined - Keyboard Enthusiasts Forum',
   description:
-    'A complete overhaul of a legacy forum, architected from the ground up as a modern, high-performance web application.',
+    'A modern, high-performance keyboard enthusiast forum built from the ground up with cutting-edge web technologies.',
 };
 
 export default function RootLayout({
@@ -19,23 +18,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <head>
-        <link
-          href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined"
-          rel="stylesheet"
-        />
-      </head>
-      <body className={`${inter.className} antialiased`}>
-        <AuthProvider>
-          <div className="flex">
-            <Sidebar />
-            <div className="flex-1">
-              <Header />
-              <main className="p-4 md:p-6 lg:p-8">{children}</main>
-            </div>
-          </div>
-        </AuthProvider>
+    <html lang="en" className="h-full">
+      <body className={`${inter.className} h-full antialiased`}>
+        <Providers>
+          <Layout>{children}</Layout>
+        </Providers>
       </body>
     </html>
   );

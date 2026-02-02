@@ -5,6 +5,7 @@ import (
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/auth"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/middleware"
+	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/tests"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -19,7 +20,7 @@ func TestCreateCategory(t *testing.T) {
 	defer teardown()
 	testDB := &database.DBClient{DB: db}
 
-	h := NewHandler(testDB)
+	h := NewHandler(testDB, nil) // nil cache for tests
 	authHandler := auth.NewHandler(testDB)
 	m := middleware.NewMiddleware(testDB)
 
@@ -34,6 +35,9 @@ func TestCreateCategory(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
+
+	// Make the user an admin for category management tests
+	testDB.DB.Model(&models.User{}).Where("email = ?", "categoryuser@example.com").Update("role", "admin")
 
 	loginJSON := `{"email": "categoryuser@example.com", "password": "categorypassword"}`
 	req, _ = http.NewRequest(http.MethodPost, "/login", bytes.NewBufferString(loginJSON))
@@ -68,7 +72,7 @@ func TestGetCategories(t *testing.T) {
 	defer teardown()
 	testDB := &database.DBClient{DB: db}
 
-	h := NewHandler(testDB)
+	h := NewHandler(testDB, nil) // nil cache for tests
 	authHandler := auth.NewHandler(testDB)
 	m := middleware.NewMiddleware(testDB)
 
@@ -84,6 +88,9 @@ func TestGetCategories(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
+
+	// Make the user an admin for category management tests
+	testDB.DB.Model(&models.User{}).Where("email = ?", "getcategoryuser@example.com").Update("role", "admin")
 
 	loginJSON := `{"email": "getcategoryuser@example.com", "password": "getcategorypassword"}`
 	req, _ = http.NewRequest(http.MethodPost, "/login", bytes.NewBufferString(loginJSON))

@@ -13,6 +13,7 @@ type Datastore interface {
 
 	CreateThread(thread *models.Thread) error
 	GetThreads() ([]models.Thread, error)
+	GetThreadsPaginated(pagination models.PaginationParams, categoryID *uint) ([]models.Thread, int64, error)
 	GetThreadByID(id uint) (*models.Thread, error)
 	UpdateThread(thread *models.Thread) error
 	DeleteThread(thread *models.Thread) error
@@ -33,4 +34,5 @@ type Datastore interface {
 
 	CreateModerationLog(moderationLog *models.ModerationLog) error
 	GetModerationLogs() ([]models.ModerationLog, error)
+	GetModerationLogsPaginated(pagination models.PaginationParams) ([]models.ModerationLog, int64, error)
 }

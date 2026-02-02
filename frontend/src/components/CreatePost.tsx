@@ -1,19 +1,37 @@
-const CreatePost = () => {
+'use client';
+
+import { useState } from 'react';
+import { useCreatePost } from '@/lib/api/hooks';
+import Button from '@/components/common/Button';
+
+interface CreatePostProps {
+  threadId: number;
+}
+
+export const CreatePost = ({ threadId }: CreatePostProps) => {
+  const [content, setContent] = useState('');
+  const createPostMutation = useCreatePost();
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    createPostMutation.mutate({ thread_id: threadId, content });
+    setContent('');
+  };
+
   return (
-    <div className="bg-surface border border-outline rounded-lg p-4">
-      <h3 className="font-bold text-on-surface mb-2">Create Post</h3>
-      <div className="relative">
-        <input
-          className="bg-[#272729] border border-outline rounded-md pl-4 pr-10 py-2 w-full text-on-surface"
-          placeholder="What's on your mind?"
-          type="text"
-        />
-        <span className="material-icons-outlined absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant">
-          image
-        </span>
+    <form onSubmit={handleSubmit} className="mt-6">
+      <textarea
+        value={content}
+        onChange={(e) => setContent(e.target.value)}
+        className="w-full p-2 border rounded-md bg-white dark:bg-neutral-800 border-neutral-300 dark:border-neutral-700"
+        placeholder="Write a reply..."
+        rows={4}
+      />
+      <div className="mt-2 flex justify-end">
+        <Button type="submit" disabled={createPostMutation.isPending}>
+          {createPostMutation.isPending ? 'Replying...' : 'Reply'}
+        </Button>
       </div>
-    </div>
+    </form>
   );
 };
-
-export default CreatePost;

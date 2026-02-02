@@ -1,30 +1,66 @@
-
-
-
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: geekhack
+      POSTGRES_PASSWORD: geekhack_dev_password
+      POSTGRES_DB: geekhack
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U geekhack"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   backend:
     build: ./backend
     ports:
       - "8080:8080"
-    volumes:
-      - ./backend:/app
-    environment:
-      - SUPABASE_HOST=${SUPABASE_HOST}
-      - SUPABASE_USER=${SUPABASE_USER}
-      - SUPABASE_PASSWORD=${SUPABASE_PASSWORD}
-      - SUPABASE_DB=${SUPABASE_DB}
-      - JWT_SECRET=${JWT_SECRET}
     dns:
       - 8.8.8.8
+    environment:
+      DB_HOST: postgres
+      DB_USER: geekhack
+      DB_PASSWORD: geekhack_dev_password
+      DB_NAME: geekhack
+      DB_PORT: 5432
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-change-in-production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   frontend:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: http://backend:8080
+        NEXT_PUBLIC_API_URL: http://backend:8080/api
     ports:
       - "3000:3000"
-    volumes:
-      - ./frontend:/app
+    environment:
+      NEXT_PUBLIC_API_URL: http://backend:8080/api
     depends_on:
       - backend
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/common"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
@@ -89,7 +90,7 @@ func (h *Handler) Login(c *gin.Context) {
 	h.DB.UpdateUser(user) // You'll need to add this method to datastore
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub": user.Email,
+		"sub": fmt.Sprintf("%d", user.ID), // Use user ID instead of email for security
 		"exp": time.Now().Add(time.Hour * 24 * 30).Unix(), // 30 days
 	})
 
@@ -101,7 +102,8 @@ func (h *Handler) Login(c *gin.Context) {
 	}
 
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie("Authorization", tokenString, 3600*24*30, "", "", false, true)
+	// Set Secure flag to true for HTTPS (should be configurable for production)
+	c.SetCookie("Authorization", tokenString, 3600*24*30, "/", "", true, true)
 
 	c.JSON(http.StatusOK, gin.H{"token": tokenString})
 }

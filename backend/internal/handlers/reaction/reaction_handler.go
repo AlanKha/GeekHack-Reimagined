@@ -36,11 +36,15 @@ func (h *Handler) CreateReaction(c *gin.Context) {
 		return
 	}
 
-	user, _ := c.Get("user")
+	user, err := utils.GetAuthenticatedUser(c)
+	if err != nil {
+		utils.RespondWithError(c, http.StatusUnauthorized, err.Error())
+		return
+	}
 
 	reaction := models.Reaction{
 		PostID:       uint(postID),
-		UserID:       user.(*models.User).ID,
+		UserID:       user.ID,
 		ReactionType: models.ReactionType(body.ReactionType),
 	}
 

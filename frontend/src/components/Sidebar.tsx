@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 const Sidebar = () => {
   return (
-    <aside className="w-64 sticky top-0 h-screen bg-black p-4 border-r border-outline flex-shrink-0 hidden lg:block">
+    <aside className="w-64 sticky top-0 h-screen bg-black p-4 border-r border-outline shrink-0 hidden lg:block">
       <div className="flex justify-center items-center space-x-3 mb-8">
         <h1 className="text-xl font-bold text-white">GeekHack</h1>
       </div>

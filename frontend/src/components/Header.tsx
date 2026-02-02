@@ -1,6 +1,6 @@
 'use client';
 
-import { useAuth } from '@/context/AuthContext';
+import { useAuth } from '@/lib/store/useAuth';
 import Link from 'next/link';
 
 const Header = () => {

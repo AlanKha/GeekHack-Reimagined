@@ -1,17 +1,19 @@
 package middleware
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/tests"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"testing"
-	"time"
 )
 
 func TestRequireAuth(t *testing.T) {
@@ -37,8 +39,18 @@ func TestRequireAuth(t *testing.T) {
 	os.Setenv("JWT_SECRET", "testsecret")
 	defer os.Unsetenv("JWT_SECRET")
 
-	// Helper function to create a token
-	createToken := func(email string, expiration time.Duration) string {
+	// Helper function to create a token with user ID as subject
+	createToken := func(userID uint, expiration time.Duration) string {
+		token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"sub": fmt.Sprintf("%d", userID),
+			"exp": time.Now().Add(expiration).Unix(),
+		})
+		tokenString, _ := token.SignedString([]byte(os.Getenv("JWT_SECRET")))
+		return tokenString
+	}
+
+	// Helper function to create a token with email as subject (for invalid user tests)
+	createTokenWithEmail := func(email string, expiration time.Duration) string {
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 			"sub": email,
 			"exp": time.Now().Add(expiration).Unix(),
@@ -75,7 +87,7 @@ func TestRequireAuth(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		req, _ := http.NewRequest(http.MethodGet, "/", nil)
-		req.Header.Set("Authorization", "Bearer "+createToken(testUser.Email, time.Hour))
+		req.Header.Set("Authorization", "Bearer "+createToken(testUser.ID, time.Hour))
 		c.Request = req
 
 		middleware.RequireAuth(c)
@@ -100,7 +112,7 @@ func TestRequireAuth(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		req, _ := http.NewRequest(http.MethodGet, "/", nil)
-		expiredToken := createToken(testUser.Email, -time.Hour) // Token expired an hour ago
+		expiredToken := createToken(testUser.ID, -time.Hour) // Token expired an hour ago
 		req.Header.Set("Authorization", "Bearer "+expiredToken)
 		c.Request = req
 
@@ -109,11 +121,24 @@ func TestRequireAuth(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 	})
 
-	t.Run("User not found", func(t *testing.T) {
+	t.Run("User not found (invalid ID format)", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		req, _ := http.NewRequest(http.MethodGet, "/", nil)
-		token := createToken("nonexistent@example.com", time.Hour)
+		token := createTokenWithEmail("nonexistent@example.com", time.Hour)
+		req.Header.Set("Authorization", "Bearer "+token)
+		c.Request = req
+
+		middleware.RequireAuth(c)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("User not found (non-existent ID)", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		req, _ := http.NewRequest(http.MethodGet, "/", nil)
+		token := createToken(999999, time.Hour) // Non-existent user ID
 		req.Header.Set("Authorization", "Bearer "+token)
 		c.Request = req
 
@@ -126,7 +151,7 @@ func TestRequireAuth(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		req, _ := http.NewRequest(http.MethodGet, "/", nil)
-		token := createToken(testUser.Email, time.Hour)
+		token := createToken(testUser.ID, time.Hour)
 		req.Header.Set("Authorization", "Bearer "+token)
 		c.Request = req
 
@@ -158,7 +183,7 @@ func TestRequireAuth(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		req, _ := http.NewRequest(http.MethodGet, "/", nil)
-		token := createToken(testUser.Email, time.Hour)
+		token := createToken(testUser.ID, time.Hour)
 		req.AddCookie(&http.Cookie{Name: "Authorization", Value: token})
 		c.Request = req
 
@@ -193,7 +218,7 @@ func TestRequireAuth(t *testing.T) {
 
 		// Create a token that is not valid for another hour
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-			"sub": testUser.Email,
+			"sub": fmt.Sprintf("%d", testUser.ID),
 			"exp": time.Now().Add(time.Hour).Unix(),
 			"nbf": time.Now().Add(time.Hour).Unix(),
 		})
@@ -214,7 +239,7 @@ func TestRequireAuth(t *testing.T) {
 
 		// Create a token with "none" signing method
 		tokenWithInvalidSigningMethod, err := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{
-			"sub": testUser.Email,
+			"sub": fmt.Sprintf("%d", testUser.ID),
 			"exp": time.Now().Add(time.Hour).Unix(),
 		}).SignedString(jwt.UnsafeAllowNoneSignatureType)
 		assert.NoError(t, err)

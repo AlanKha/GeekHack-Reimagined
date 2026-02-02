@@ -1,6 +1,9 @@
 package main
 
 import (
+	"time"
+
+	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/cache"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/auth"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/category"
@@ -27,13 +30,35 @@ func main() {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 
+	// Initialize Redis cache (optional - gracefully degrade if unavailable)
+	redisCache, err := cache.NewRedisClient()
+	if err != nil {
+		log.Printf("Warning: Redis cache unavailable: %v", err)
+		log.Printf("Continuing without cache (performance will be degraded)")
+		redisCache = nil
+	}
+
 	authHandler := auth.NewHandler(db)
 	m := middleware.NewMiddleware(db)
 
+	// Create rate limiters
+	// Auth endpoints: 100 requests per minute per IP
+	authRateLimiter := middleware.NewRateLimiter(100, 1*time.Minute)
+	// General API: 1000 requests per minute per IP
+	apiRateLimiter := middleware.NewRateLimiter(1000, 1*time.Minute)
+
 	r := gin.Default()
 
-	r.POST("/api/register", authHandler.Register)
-	r.POST("/api/login", authHandler.Login)
+	// Apply general rate limiter to all routes
+	r.Use(apiRateLimiter.Middleware())
+
+	// Auth routes with stricter rate limiting
+	authRoutes := r.Group("/api")
+	authRoutes.Use(authRateLimiter.Middleware())
+	{
+		authRoutes.POST("/register", authHandler.Register)
+		authRoutes.POST("/login", authHandler.Login)
+	}
 
 	r.GET("/api/validate", m.RequireAuth, func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "I'm logged in"})
@@ -59,8 +84,8 @@ func main() {
 	r.GET("/api/users/:id", userHandler.GetUser)
 	r.PUT("/api/users/:id", m.RequireAuth, userHandler.UpdateUser)
 
-	// Category Routes
-	categoryHandler := category.NewHandler(db)
+	// Category Routes (with caching)
+	categoryHandler := category.NewHandler(db, redisCache)
 	r.POST("/api/categories", m.RequireAuth, categoryHandler.CreateCategory)
 	r.GET("/api/categories", categoryHandler.GetCategories)
 	r.GET("/api/categories/:id", categoryHandler.GetCategory)
