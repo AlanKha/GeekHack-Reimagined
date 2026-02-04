@@ -1,6 +1,17 @@
 import { QueryClient, useMutation, useQuery } from '@tanstack/react-query';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api';
+// For client-side (browser): always use localhost since browser can't resolve Docker hostnames
+// For server-side: use the Docker internal hostname if available
+const getApiBase = () => {
+  if (typeof window !== 'undefined') {
+    // Client-side: browser needs localhost
+    return 'http://localhost:8080/api';
+  }
+  // Server-side: can use Docker hostname
+  return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api';
+};
+
+const API_BASE = getApiBase();
 
 export class ApiError extends Error {
   constructor(

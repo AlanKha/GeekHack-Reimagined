@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Keyboard, ArrowLeft } from 'lucide-react';
 import { useLogin } from '@/lib/api/hooks';
 import Button from '@/components/common/Button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/Alert';
@@ -28,19 +28,39 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-neutral-50 dark:bg-neutral-950 px-4">
-      <div className="w-full max-w-md">
+    <div className="min-h-screen flex items-center justify-center bg-surface-950 px-4 relative overflow-hidden">
+      {/* Background effects */}
+      <div className="absolute inset-0 pointer-events-none">
+        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary-500/10 rounded-full blur-3xl" />
+        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-accent-500/10 rounded-full blur-3xl" />
+        <div className="absolute inset-0 grid-pattern opacity-20" />
+      </div>
+
+      <div className="w-full max-w-md relative z-10">
+        {/* Logo */}
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">
+          <Link href="/" className="inline-flex items-center gap-3 group mb-6">
+            <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-br from-primary-500 to-accent-500 shadow-lg shadow-primary-500/30 group-hover:shadow-primary-500/50 transition-shadow">
+              <Keyboard className="w-6 h-6 text-white" />
+            </div>
+            <span className="text-2xl font-bold tracking-tight text-surface-100 font-mono">
+              GEEK<span className="text-primary-400">HACK</span>
+            </span>
+          </Link>
+          <h1 className="text-3xl font-bold text-surface-100 mb-2">
             Welcome back
           </h1>
-          <p className="mt-2 text-neutral-600 dark:text-neutral-400">
-            Sign in to your GeekHack account
+          <p className="text-surface-400">
+            Sign in to continue your keyboard journey
           </p>
         </div>
 
-        <div className="bg-white dark:bg-neutral-900 rounded-lg border border-neutral-200 dark:border-neutral-800 p-6 shadow-sm">
-          <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Login card */}
+        <div className="relative rounded-2xl border border-surface-800/50 bg-surface-900/50 backdrop-blur-xl p-8 shadow-2xl">
+          {/* Card glow effect */}
+          <div className="absolute inset-0 rounded-2xl bg-gradient-to-b from-primary-500/5 to-transparent pointer-events-none" />
+
+          <form onSubmit={handleSubmit} className="relative space-y-5">
             {loginMutation.error && (
               <Alert variant="destructive">
                 <AlertTitle>Login Failed</AlertTitle>
@@ -50,10 +70,11 @@ export default function LoginPage() {
               </Alert>
             )}
 
+            {/* Email field */}
             <div>
               <label
                 htmlFor="email"
-                className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1"
+                className="block text-sm font-medium text-surface-300 mb-2"
               >
                 Email address
               </label>
@@ -63,15 +84,16 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="w-full rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
-                placeholder="Enter your email"
+                className="w-full rounded-xl border border-surface-700/50 bg-surface-800/50 px-4 py-3 text-sm text-surface-100 placeholder:text-surface-500 focus:border-primary-500/50 focus:outline-none focus:ring-2 focus:ring-primary-500/20 transition-all"
+                placeholder="you@example.com"
               />
             </div>
 
+            {/* Password field */}
             <div>
               <label
                 htmlFor="password"
-                className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1"
+                className="block text-sm font-medium text-surface-300 mb-2"
               >
                 Password
               </label>
@@ -82,13 +104,13 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  className="w-full rounded-md border border-neutral-200 bg-white px-3 py-2 pr-10 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
+                  className="w-full rounded-xl border border-surface-700/50 bg-surface-800/50 px-4 py-3 pr-12 text-sm text-surface-100 placeholder:text-surface-500 focus:border-primary-500/50 focus:outline-none focus:ring-2 focus:ring-primary-500/20 transition-all"
                   placeholder="Enter your password"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300"
+                  className="absolute inset-y-0 right-0 flex items-center pr-4 text-surface-500 hover:text-surface-300 transition-colors"
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" />
@@ -99,35 +121,39 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {/* Submit button */}
             <Button
               type="submit"
               loading={loginMutation.isPending}
               disabled={!email || !password}
-              className="w-full"
+              className="w-full py-3"
             >
               Sign in
             </Button>
           </form>
 
-          <div className="mt-6 text-center">
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          {/* Register link */}
+          <div className="mt-6 pt-6 border-t border-surface-800/50 text-center">
+            <p className="text-sm text-surface-400">
               Don&apos;t have an account?{' '}
               <Link
                 href="/auth/register"
-                className="font-medium text-violet-600 hover:text-violet-500 dark:text-violet-400"
+                className="font-medium text-primary-400 hover:text-primary-300 transition-colors"
               >
-                Sign up
+                Create one
               </Link>
             </p>
           </div>
         </div>
 
-        <div className="mt-4 text-center">
+        {/* Back link */}
+        <div className="mt-6 text-center">
           <Link
             href="/"
-            className="text-sm text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
+            className="inline-flex items-center gap-2 text-sm text-surface-500 hover:text-surface-300 transition-colors"
           >
-            ← Back to forum
+            <ArrowLeft className="w-4 h-4" />
+            Back to forum
           </Link>
         </div>
       </div>

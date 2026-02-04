@@ -1,16 +1,19 @@
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { AlertCircle, CheckCircle, Info, AlertTriangle } from 'lucide-react';
 
 import { cn } from '@/lib/utils/cn';
 
 const alertVariants = cva(
-  'relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground',
+  'relative w-full rounded-xl border p-4 flex items-start gap-3',
   {
     variants: {
       variant: {
-        default: 'bg-background text-foreground',
-        destructive:
-          'border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive',
+        default: 'bg-surface-800/50 border-surface-700/50 text-surface-300',
+        destructive: 'bg-red-500/10 border-red-500/30 text-red-400',
+        success: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400',
+        warning: 'bg-amber-500/10 border-amber-500/30 text-amber-400',
+        info: 'bg-primary-500/10 border-primary-500/30 text-primary-400',
       },
     },
     defaultVariants: {
@@ -19,17 +22,35 @@ const alertVariants = cva(
   },
 );
 
-const Alert = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants>
->(({ className, variant, ...props }, ref) => (
-  <div
-    ref={ref}
-    role="alert"
-    className={cn(alertVariants({ variant }), className)}
-    {...props}
-  />
-));
+const iconMap = {
+  default: Info,
+  destructive: AlertCircle,
+  success: CheckCircle,
+  warning: AlertTriangle,
+  info: Info,
+};
+
+interface AlertProps
+  extends React.HTMLAttributes<HTMLDivElement>,
+    VariantProps<typeof alertVariants> {}
+
+const Alert = React.forwardRef<HTMLDivElement, AlertProps>(
+  ({ className, variant = 'default', children, ...props }, ref) => {
+    const Icon = iconMap[variant || 'default'];
+
+    return (
+      <div
+        ref={ref}
+        role="alert"
+        className={cn(alertVariants({ variant }), className)}
+        {...props}
+      >
+        <Icon className="h-5 w-5 flex-shrink-0 mt-0.5" />
+        <div className="flex-1">{children}</div>
+      </div>
+    );
+  },
+);
 Alert.displayName = 'Alert';
 
 const AlertTitle = React.forwardRef<
@@ -38,7 +59,7 @@ const AlertTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <h5
     ref={ref}
-    className={cn('mb-1 font-medium leading-none tracking-tight', className)}
+    className={cn('font-semibold leading-none tracking-tight mb-1', className)}
     {...props}
   />
 ));
@@ -50,7 +71,7 @@ const AlertDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn('text-sm [&_p]:leading-relaxed', className)}
+    className={cn('text-sm opacity-90 [&_p]:leading-relaxed', className)}
     {...props}
   />
 ));

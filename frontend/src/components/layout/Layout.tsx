@@ -33,15 +33,28 @@ export default function Layout({ children }: LayoutProps) {
   }, [hydrate, setDarkMode, darkMode]);
 
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
-      <Header />
-      <div className="flex">
-        <Sidebar />
-        <main className="flex-1 lg:ml-0">
-          <div className="container mx-auto max-w-7xl px-4 py-6">
-            {children}
-          </div>
-        </main>
+    <div className="min-h-screen bg-surface-950 noise-overlay">
+      {/* Background gradient effects */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden">
+        {/* Top-left glow */}
+        <div className="absolute -top-40 -left-40 w-80 h-80 bg-primary-500/10 rounded-full blur-3xl" />
+        {/* Bottom-right glow */}
+        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-accent-500/5 rounded-full blur-3xl" />
+        {/* Grid pattern */}
+        <div className="absolute inset-0 grid-pattern opacity-30" />
+      </div>
+
+      {/* Main content */}
+      <div className="relative z-10">
+        <Header />
+        <div className="flex">
+          <Sidebar />
+          <main className="flex-1 min-h-[calc(100vh-4rem)]">
+            <div className="container mx-auto max-w-6xl px-4 py-8">
+              {children}
+            </div>
+          </main>
+        </div>
       </div>
     </div>
   );

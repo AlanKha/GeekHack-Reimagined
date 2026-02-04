@@ -16,20 +16,20 @@ import type {
 
 // Auth endpoints
 export const login = (data: LoginRequest) =>
-  apiFetch<{ token: string; user: UserProfile }>('/auth/login', {
+  apiFetch<{ token: string; user: UserProfile }>('/login', {
     method: 'POST',
     body: JSON.stringify(data),
   });
 
 export const register = (data: RegisterRequest) =>
-  apiFetch<{ token: string; user: UserProfile }>('/auth/register', {
+  apiFetch<{ token: string; user: UserProfile }>('/register', {
     method: 'POST',
     body: JSON.stringify(data),
   });
 
-export const me = () => apiFetch<UserProfile>('/auth/me');
+export const me = () => apiFetch<UserProfile>('/me');
 
-export const logout = () => apiFetch('/auth/logout', { method: 'POST' });
+export const logout = () => apiFetch('/logout', { method: 'POST' });
 
 // Categories
 export const getCategories = () =>

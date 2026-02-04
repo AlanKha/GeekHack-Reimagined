@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log"
+	"net/http"
 	"time"
 
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/cache"
@@ -13,10 +15,9 @@ import (
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/thread"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/handlers/user"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/middleware"
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
-	"log"
-	"net/http"
 )
 
 func main() {
@@ -48,6 +49,16 @@ func main() {
 	apiRateLimiter := middleware.NewRateLimiter(1000, 1*time.Minute)
 
 	r := gin.Default()
+
+	// CORS configuration - allow frontend origins
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{"http://localhost:3000", "http://127.0.0.1:3000"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
+		ExposeHeaders:    []string{"Content-Length"},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+	}))
 
 	// Apply general rate limiter to all routes
 	r.Use(apiRateLimiter.Middleware())

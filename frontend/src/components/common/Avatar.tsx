@@ -30,17 +30,40 @@ export default function Avatar({
     xl: 'text-lg',
   } as const;
 
+  // Generate a consistent color from the username
+  const getGradient = (name: string) => {
+    const hash = name
+      .split('')
+      .reduce((acc, char) => char.charCodeAt(0) + acc, 0);
+    const gradients = [
+      'from-primary-500 to-primary-600',
+      'from-accent-500 to-accent-600',
+      'from-emerald-500 to-emerald-600',
+      'from-amber-500 to-amber-600',
+      'from-rose-500 to-rose-600',
+      'from-violet-500 to-violet-600',
+    ];
+    return gradients[hash % gradients.length];
+  };
+
   if (!src) {
+    const initial =
+      fallback?.charAt(0)?.toUpperCase() ||
+      alt?.charAt(0)?.toUpperCase() ||
+      '?';
+    const gradient = getGradient(fallback || alt || 'user');
+
     return (
       <div
         className={cn(
-          'inline-flex items-center justify-center rounded-full bg-neutral-100 dark:bg-neutral-800',
+          'inline-flex items-center justify-center rounded-xl font-semibold text-white bg-gradient-to-br shadow-lg',
+          gradient,
           sizes[size],
           textSizes[size],
           className,
         )}
       >
-        {fallback || alt?.charAt(0)?.toUpperCase() || '?'}
+        {initial}
       </div>
     );
   }
@@ -53,7 +76,7 @@ export default function Avatar({
       width={px}
       height={px}
       className={cn(
-        'inline-block rounded-full object-cover',
+        'inline-block rounded-xl object-cover',
         sizes[size],
         className,
       )}

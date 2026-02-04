@@ -1,10 +1,20 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import { JetBrains_Mono, Space_Grotesk } from 'next/font/google';
 import './globals.css';
 import Providers from '@/components/providers/Providers';
 import Layout from '@/components/layout/Layout';
 
-const inter = Inter({ subsets: ['latin'] });
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-mono',
+  display: 'swap',
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  variable: '--font-sans',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'GeekHack Reimagined - Keyboard Enthusiasts Forum',
@@ -18,8 +28,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full">
-      <body className={`${inter.className} h-full antialiased`}>
+    <html
+      lang="en"
+      className={`h-full ${jetbrainsMono.variable} ${spaceGrotesk.variable}`}
+    >
+      <body className="h-full antialiased font-sans">
         <Providers>
           <Layout>{children}</Layout>
         </Providers>

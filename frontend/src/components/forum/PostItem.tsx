@@ -6,6 +6,7 @@ import Avatar from '../common/Avatar';
 import ReactionBar from '@/components/forum/ReactionBar';
 import ReactMarkdown from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
+import { Clock, Edit3, Hash, AlertTriangle } from 'lucide-react';
 
 interface PostItemProps {
   post: PostSummary;
@@ -15,11 +16,10 @@ interface PostItemProps {
 export default function PostItem({ post, canModerate }: PostItemProps) {
   if (post.is_deleted && !canModerate) {
     return (
-      <article className="grid grid-cols-1 gap-4 border-b border-neutral-200 py-6 dark:border-neutral-800 md:grid-cols-12">
-        <div className="md:col-span-12">
-          <div className="rounded-lg bg-neutral-50 p-4 text-center text-neutral-500 dark:bg-neutral-900">
-            This post has been deleted.
-          </div>
+      <article className="rounded-xl border border-surface-800/30 bg-surface-900/20 p-6">
+        <div className="flex items-center justify-center gap-3 text-surface-500">
+          <AlertTriangle className="w-5 h-5" />
+          <span className="text-sm">This post has been deleted.</span>
         </div>
       </article>
     );
@@ -28,60 +28,78 @@ export default function PostItem({ post, canModerate }: PostItemProps) {
   return (
     <article
       id={`post-${post.id}`}
-      className="grid grid-cols-1 gap-4 border-b border-neutral-200 py-6 last:border-b-0 dark:border-neutral-800 md:grid-cols-12"
+      className="group relative rounded-xl border border-surface-800/50 bg-surface-900/30 overflow-hidden transition-colors hover:border-surface-700/50"
     >
-      {/* User info sidebar */}
-      <aside className="md:col-span-3 lg:col-span-2">
-        <div className="flex items-center gap-3 md:flex-col md:items-center md:text-center">
-          <Avatar
-            src={post.user_avatar}
-            alt={post.username}
-            fallback={post.username}
-            size="lg"
-            className="md:mb-2"
-          />
-          <div>
-            <div className="font-medium text-neutral-900 dark:text-neutral-100">
-              {post.username}
-            </div>
-            {/* You could add user role, post count, etc. here */}
+      {/* Post header bar */}
+      <div className="flex items-center justify-between px-5 py-3 bg-surface-800/30 border-b border-surface-800/50">
+        <div className="flex items-center gap-3">
+          {/* Post number badge */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-800/50 text-xs font-mono text-surface-400">
+            <Hash className="w-3 h-3" />
+            {post.post_number}
           </div>
-        </div>
-      </aside>
 
-      {/* Post content */}
-      <div className="md:col-span-9 lg:col-span-10">
-        {/* Post header */}
-        <header className="mb-3 flex items-center justify-between border-b border-neutral-100 pb-2 dark:border-neutral-800">
-          <div className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
-            <span className="font-medium">#{post.post_number}</span>
-            <span>•</span>
+          {/* Timestamp */}
+          <div className="flex items-center gap-1.5 text-xs text-surface-500">
+            <Clock className="w-3 h-3" />
             <time dateTime={post.created_at}>
               {formatDate(post.created_at)}
             </time>
           </div>
-          {post.edited_at && (
-            <div className="text-xs text-neutral-500">
-              edited {formatDate(post.edited_at)}
-            </div>
-          )}
-        </header>
+        </div>
 
-        {/* Post content */}
-        {post.is_deleted ? (
-          <div className="mb-4 rounded-lg bg-neutral-50 p-4 text-neutral-500 dark:bg-neutral-900">
-            <em>This post has been deleted by a moderator.</em>
-          </div>
-        ) : (
-          <div className="prose prose-neutral max-w-none dark:prose-invert">
-            <ReactMarkdown rehypePlugins={[rehypeSanitize]}>
-              {post.content}
-            </ReactMarkdown>
+        {/* Edited indicator */}
+        {post.edited_at && (
+          <div className="flex items-center gap-1.5 text-xs text-surface-600">
+            <Edit3 className="w-3 h-3" />
+            <span>edited {formatDate(post.edited_at)}</span>
           </div>
         )}
+      </div>
 
-        {/* Reactions and actions */}
-        {!post.is_deleted && <ReactionBar post={post} className="mt-4" />}
+      {/* Post content area */}
+      <div className="flex flex-col md:flex-row">
+        {/* User sidebar */}
+        <aside className="flex-shrink-0 p-5 md:w-40 md:border-r md:border-surface-800/30 bg-surface-800/10">
+          <div className="flex md:flex-col items-center md:items-center gap-3 md:text-center">
+            <Avatar
+              src={post.user_avatar}
+              alt={post.username}
+              fallback={post.username}
+              size="lg"
+              className="ring-2 ring-surface-800 ring-offset-2 ring-offset-surface-900"
+            />
+            <div>
+              <div className="font-medium text-surface-200 group-hover:text-primary-400 transition-colors">
+                {post.username}
+              </div>
+              <div className="text-xs text-surface-500 mt-0.5">Member</div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Post content */}
+        <div className="flex-1 p-5">
+          {post.is_deleted ? (
+            <div className="flex items-center gap-3 p-4 rounded-lg bg-surface-800/30 text-surface-500">
+              <AlertTriangle className="w-5 h-5 text-yellow-500/70" />
+              <em>This post has been deleted by a moderator.</em>
+            </div>
+          ) : (
+            <div className="prose prose-invert prose-sm max-w-none text-surface-300 leading-relaxed">
+              <ReactMarkdown rehypePlugins={[rehypeSanitize]}>
+                {post.content}
+              </ReactMarkdown>
+            </div>
+          )}
+
+          {/* Reactions */}
+          {!post.is_deleted && (
+            <div className="mt-5 pt-4 border-t border-surface-800/30">
+              <ReactionBar post={post} />
+            </div>
+          )}
+        </div>
       </div>
     </article>
   );
