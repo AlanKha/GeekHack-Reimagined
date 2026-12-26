@@ -200,6 +200,8 @@ jobs:
         run: |
           CHROME_PATH=$(node -p "require('@playwright/test').chromium.executablePath()")
           export CHROME_PATH
+          # Ubuntu 24.04 blocks the user namespaces Chrome's sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           npx --yes @lhci/cli@0.18.0 autorun
       - name: Server logs
         if: failure()
