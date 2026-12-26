@@ -72,9 +72,13 @@ over 64 locks and each is a single timestamp. With Redis the same algorithm runs
 breaker skips it for 2 seconds at a time so an outage does not slow each request down. Limits never fail
 open; during an outage each instance enforces them separately.
 
-**Only two reads are cached**, the category list and the stats, for 30 seconds and until the next write.
-Everything else is an index lookup. There are no ETags, because the only client is the web server, whose
-fetch cache does not revalidate.
+**Cached lists are never older than the last write.** The category list and the stats are cached for 30 seconds, in
+Redis if there is one. Thread lists and single categories are kept as encoded JSON in process memory, but only without
+Redis, and every write clears them before it is answered: the site fetches a list again right after a write and keeps the
+result, so one stale answer would stay visible. With Redis there may be other instances whose writes this one would miss.
+
+**Search results are reused for 30 seconds.** A new post can take that long to be found. An edit or a deletion clears them
+at once on the instance that handled it, and within 30 seconds on any other. Both memory caches are bounded, 80 MB together.
 
 **Views are buffered.** One client counts once per thread per 30 minutes, and counts are written in a batch
 every 5 seconds and at shutdown. A crash loses at most 5 seconds of views. Deduplication is per instance.

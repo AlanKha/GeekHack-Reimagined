@@ -11,9 +11,12 @@ import (
 // These caps bound the cost of a search however common its words are.
 const (
 	// searchWindow is how many of the newest posts are checked directly.
-	searchWindow = 10_000
-	// searchCandidates is how many matching posts, and matching titles, are ranked.
-	searchCandidates = 1_000
+	searchWindow = 5_000
+	// searchCandidates is how many matching posts from each source, and how many
+	// matching titles, are ranked.
+	searchCandidates = 500
+	// searchEnough recent matches, ten pages of them, make the index unnecessary.
+	searchEnough = 200
 	// searchScan is how many index matches are read when a phrase or a category
 	// still has to be checked against each of them.
 	searchScan = 10_000
@@ -23,13 +26,19 @@ const (
 // least one row so that the total survives a page past the end.
 //
 //	$1 query, $2 category id or 0, $3 window, $4 candidates, $5 index matches to read,
-//	$6 limit, $7 offset, $8 the query as a tsquery with phrases loosened to AND
+//	$6 limit, $7 offset, $8 the query as a tsquery with phrases loosened to AND,
+//	$9 recent matches that are enough
 //
 // A word found in most posts would otherwise mean ranking hundreds of thousands
-// of rows. "recent" walks back from the newest post and fills up at once for
-// such words, so "indexed" never runs. For anything rarer "indexed" reads the
-// GIN index and stops at the cap. A query with fewer matches than the cap is
-// therefore ranked in full; beyond it, results are recent posts plus a sample.
+// of rows, and the index would first have to list them all. "recent" walks back
+// from the newest post and finds enough of such words, so "indexed" never runs.
+// For anything rarer "indexed" reads the GIN index and stops at the cap. A query
+// with few matches is therefore ranked in full; beyond that, results are recent
+// posts, plus a sample of older ones if the recent ones are few.
+//
+// The thread is checked in a scalar subquery and not a join. A join lets the
+// planner read the whole window, or all threads, before LIMIT applies, and even
+// to reorder it, so that the candidates are no longer the newest matches.
 //
 // GIN stores no word positions, so a phrase is verified by reading the row. For
 // a rare phrase of common words that could mean reading most of the table before
@@ -47,34 +56,32 @@ WITH titles AS MATERIALIZED (
 	ORDER BY t.id DESC
 	LIMIT $4
 ), recent AS MATERIALIZED (
-	SELECT p.id, p.thread_id, p.post_number, p.content_tsv
+	SELECT p.id, p.thread_id, p.post_number,
+	       ts_rank(p.content_tsv, websearch_to_tsquery('english', $1), 1) AS rank -- 1: damp long posts
 	FROM (
 		SELECT id, thread_id, post_number, content_tsv
 		FROM posts WHERE deleted_at IS NULL
 		ORDER BY id DESC LIMIT $3
 	) p
-	JOIN threads t ON t.id = p.thread_id AND t.deleted_at IS NULL AND ($2 = 0 OR t.category_id = $2)
 	WHERE p.content_tsv @@ websearch_to_tsquery('english', $1)
+	  AND (SELECT t.deleted_at IS NULL AND ($2 = 0 OR t.category_id = $2) FROM threads t WHERE t.id = p.thread_id)
 	LIMIT $4
 ), indexed AS MATERIALIZED (
-	SELECT p.id, p.thread_id, p.post_number, p.content_tsv
+	SELECT p.id, p.thread_id, p.post_number,
+	       ts_rank(p.content_tsv, websearch_to_tsquery('english', $1), 1) AS rank
 	FROM (
 		SELECT id, thread_id, post_number, content_tsv
 		FROM posts
 		WHERE content_tsv @@ $8::tsquery AND deleted_at IS NULL
-		  AND (SELECT count(*) FROM recent) < $4
+		  AND (SELECT count(*) FROM recent) < $9
 		LIMIT $5
 	) p
-	JOIN threads t ON t.id = p.thread_id AND t.deleted_at IS NULL AND ($2 = 0 OR t.category_id = $2)
 	WHERE p.content_tsv @@ websearch_to_tsquery('english', $1)
+	  AND (SELECT t.deleted_at IS NULL AND ($2 = 0 OR t.category_id = $2) FROM threads t WHERE t.id = p.thread_id)
 	LIMIT $4
 ), bodies AS (
 	SELECT DISTINCT ON (thread_id) thread_id, id AS post_id, rank
-	FROM (
-		SELECT thread_id, id, post_number,
-		       ts_rank(content_tsv, websearch_to_tsquery('english', $1), 1) AS rank -- 1: damp long posts
-		FROM (SELECT * FROM recent UNION ALL SELECT * FROM indexed) matched
-	) ranked
+	FROM (SELECT * FROM recent UNION ALL SELECT * FROM indexed) matched
 	ORDER BY thread_id, rank DESC, post_number -- also drops posts found both ways
 ), hits AS MATERIALIZED (
 	SELECT thread_id, bodies.post_id, coalesce(titles.rank, 0) + coalesce(bodies.rank, 0) AS rank
@@ -162,9 +169,10 @@ func rankHits(ctx context.Context, tx *sql.Tx, query string, categoryID int64, l
 	// Estimates for text queries are poor when words are correlated, and the
 	// planner may gamble on a sequential scan that never fills the LIMIT. The
 	// index has a known worst case, so rule the scan out. Custom plans, because
-	// the right plan depends on the words.
+	// the right plan depends on the words. Compiling a query costs more than running it.
 	if _, err := tx.ExecContext(ctx, `
 		SELECT set_config('enable_seqscan', 'off', true),
+		       set_config('jit', 'off', true),
 		       set_config('plan_cache_mode', 'force_custom_plan', true),
 		       set_config('statement_timeout', '3s', true)`); err != nil {
 		return 0, nil, err
@@ -183,7 +191,7 @@ func rankHits(ctx context.Context, tx *sql.Tx, query string, categoryID int64, l
 	if categoryID != 0 || loose != parsed {
 		scan = searchScan
 	}
-	rows, err := tx.QueryContext(ctx, searchRank, query, categoryID, searchWindow, searchCandidates, scan, limit, offset, loose)
+	rows, err := tx.QueryContext(ctx, searchRank, query, categoryID, searchWindow, searchCandidates, scan, limit, offset, loose, searchEnough)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -214,7 +222,7 @@ func headlines(ctx context.Context, tx *sql.Tx, query string, hits []rankedHit) 
 		if h.inBody {
 			texts[i] = h.text
 		} else {
-			snippets[i] = segments(Excerpt(h.text))
+			snippets[i] = segments(shorten(h.text))
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `

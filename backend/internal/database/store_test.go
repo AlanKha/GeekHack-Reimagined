@@ -439,14 +439,14 @@ func TestSearchForVeryCommonTerm(t *testing.T) {
 	for n := 1; n <= 10; n++ {
 		page, err := f.Search(f.ctx, "switch", "", models.PageRequest{Page: n, PerPage: 100})
 		require.NoError(t, err)
-		assert.Equal(t, 1000, page.Total, "capped")
+		assert.Equal(t, 500, page.Total, "capped")
 		for _, h := range page.Data {
 			assert.False(t, seen[h.Thread.ID])
-			assert.Greater(t, h.Thread.ID, int64(500), "only the newest thousand are ranked")
+			assert.Greater(t, h.Thread.ID, int64(1000), "only the newest matches are ranked")
 			seen[h.Thread.ID] = true
 		}
 	}
-	assert.Len(t, seen, 1000)
+	assert.Len(t, seen, 500)
 }
 
 func TestContextIsRespected(t *testing.T) {

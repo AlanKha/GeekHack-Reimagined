@@ -10,33 +10,25 @@ import (
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
 )
 
-type postRow struct {
-	ID              int64
-	ThreadID        int64
-	PostNumber      int
-	Content         string
-	AuthorID        int64
-	AuthorUsername  string
-	AuthorRole      models.Role
-	AuthorSignature string
-	AuthorPostCount int
-	LikeCount       int
-	LoveCount       int
-	LaughCount      int
-	ThockCount      int
-	CreatedAt       time.Time
-	EditedAt        *time.Time
-	Deleted         bool
-}
-
-func (r postRow) model() models.Post {
-	return models.Post{
-		ID: r.ID, ThreadID: r.ThreadID, PostNumber: r.PostNumber, Content: r.Content,
-		Author:          models.Author{ID: r.AuthorID, Username: r.AuthorUsername, Role: r.AuthorRole},
-		AuthorSignature: r.AuthorSignature, AuthorPostCount: r.AuthorPostCount,
-		Reactions: models.ReactionCounts{Like: r.LikeCount, Love: r.LoveCount, Laugh: r.LaughCount, Thock: r.ThockCount},
-		CreatedAt: r.CreatedAt, EditedAt: r.EditedAt, Deleted: r.Deleted,
+// scanPosts copies rows by position, in the order of postSelect.
+func scanPosts(query *gorm.DB) ([]models.Post, error) {
+	rows, err := query.Rows()
+	if err != nil {
+		return nil, err
 	}
+	defer rows.Close()
+	posts := []models.Post{}
+	for rows.Next() {
+		var p models.Post
+		if err := rows.Scan(&p.ID, &p.ThreadID, &p.PostNumber, &p.Content,
+			&p.Author.ID, &p.Author.Username, &p.Author.Role, &p.AuthorSignature, &p.AuthorPostCount,
+			&p.Reactions.Like, &p.Reactions.Love, &p.Reactions.Laugh, &p.Reactions.Thock,
+			&p.CreatedAt, &p.EditedAt, &p.Deleted); err != nil {
+			return nil, err
+		}
+		posts = append(posts, p)
+	}
+	return posts, rows.Err()
 }
 
 // Deleted text is blanked in SQL, so it never leaves the database.
@@ -69,15 +61,10 @@ func (db *DB) Posts(ctx context.Context, threadID int64, p models.PageRequest) (
 	// LIMIT adds nothing logically, but tells the planner how few rows there are.
 	// It assumes post_number is independent of thread_id, so for page 1 of a huge
 	// thread it would otherwise expect tens of thousands and hash all users.
-	var rows []postRow
-	err := g.Raw(postSelect+` WHERE p.thread_id = ? AND p.post_number > ? AND p.post_number <= ? ORDER BY p.post_number LIMIT ?`,
-		threadID, first, last, last-first).Scan(&rows).Error
+	posts, err := scanPosts(g.Raw(postSelect+` WHERE p.thread_id = ? AND p.post_number > ? AND p.post_number <= ? ORDER BY p.post_number LIMIT ?`,
+		threadID, first, last, last-first))
 	if err != nil {
 		return none, err
-	}
-	posts := make([]models.Post, len(rows))
-	for i, r := range rows {
-		posts[i] = r.model()
 	}
 	return models.NewPage(posts, p, total), nil
 }
@@ -87,16 +74,15 @@ func (db *DB) Post(ctx context.Context, id int64) (models.Post, error) {
 }
 
 func selectPost(g *gorm.DB, id int64) (models.Post, error) {
-	var row postRow
-	res := g.Raw(postSelect+` JOIN threads t ON t.id = p.thread_id
-		WHERE p.id = ? AND p.deleted_at IS NULL AND t.deleted_at IS NULL`, id).Scan(&row)
-	if res.Error != nil {
-		return models.Post{}, res.Error
+	posts, err := scanPosts(g.Raw(postSelect+` JOIN threads t ON t.id = p.thread_id
+		WHERE p.id = ? AND p.deleted_at IS NULL AND t.deleted_at IS NULL`, id))
+	if err != nil {
+		return models.Post{}, err
 	}
-	if res.RowsAffected == 0 {
+	if len(posts) == 0 {
 		return models.Post{}, ErrNotFound
 	}
-	return row.model(), nil
+	return posts[0], nil
 }
 
 func (db *DB) CreatePost(ctx context.Context, authorID, threadID int64, content string) (models.Post, error) {

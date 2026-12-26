@@ -10,7 +10,8 @@ An unaffiliated portfolio project. All members, threads and posts are invented.
 
 | | Result | Conditions |
 | --- | --- | --- |
-| API throughput | **1,470 requests/s**, p95 10 ms, p99 32 ms, no errors | 1,000,000 posts; API limited to 1 CPU and 512 MB, Postgres to 2 CPUs and 2 GB; read-only; median of three 60 s runs |
+| Against the original version | **114 times the throughput**: 21,081 page views/s, was 184 | Browsing without search; same containers and data; API with 3 CPUs and 512 MB; median of three runs |
+| API throughput with search | **5,250 requests/s**, p95 6 ms, p99 35 ms | 1,000,000 posts; API limited to 1 CPU and 512 MB, Postgres to 2 CPUs and 2 GB; read-only; median of three 60 s runs |
 | Lighthouse | **100** for performance, accessibility, best practices and SEO | Simulated mid-range phone; home, category and thread pages, production build on localhost |
 | Largest Contentful Paint | 0.8 to 0.9 s | Same runs |
 

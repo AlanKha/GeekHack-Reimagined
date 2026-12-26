@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
@@ -30,8 +31,9 @@ func (s *Server) listThreads(c *gin.Context) error {
 	default:
 		return fieldErrors{"sort": "Must be active, new or top."}.err()
 	}
-	threads, err := s.store.Threads(c.Request.Context(), database.ThreadFilter{CategorySlug: category, Sort: sort}, page)
-	return reply(c, http.StatusOK, threads, err)
+	return replyFrom(c, s.lists, "threads "+pageKey(page)+string(sort)+" "+category, func(ctx context.Context) (any, error) {
+		return s.store.Threads(ctx, database.ThreadFilter{CategorySlug: category, Sort: sort}, page)
+	})
 }
 
 func (s *Server) getThread(c *gin.Context) error {
@@ -117,7 +119,7 @@ func (s *Server) updateThread(c *gin.Context, me models.Me) error {
 	if err != nil {
 		return err
 	}
-	s.contentChanged(c)
+	s.contentRemoved(c)
 	c.JSON(http.StatusOK, thread)
 	return nil
 }
@@ -139,7 +141,7 @@ func (s *Server) deleteThread(c *gin.Context, me models.Me) error {
 	if err := s.store.DeleteThread(ctx, id, audit); err != nil {
 		return err
 	}
-	s.contentChanged(c)
+	s.contentRemoved(c)
 	c.Status(http.StatusNoContent)
 	return nil
 }

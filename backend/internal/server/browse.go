@@ -1,27 +1,62 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/cache"
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/database"
+	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
 	"github.com/gin-gonic/gin"
 )
 
-// Only these two are cached: every visit to the front page needs them, and their
-// cost grows with the number of categories and users. The other reads are index
-// lookups that a cache would not make noticeably faster.
+// These two are shared through Redis when there is one: every visit to the front
+// page needs them, and their cost grows with the number of categories and users.
 const (
 	keyCategories = "categories"
 	keyStats      = "stats"
 	cacheTTL      = 30 * time.Second
 )
 
-// contentChanged drops the cached reads that any thread or post write affects.
+// contentChanged drops the cached reads that a new thread or post affects.
 func (s *Server) contentChanged(c *gin.Context) {
 	s.cache.Delete(c.Request.Context(), keyCategories, keyStats)
+	s.listsChanged()
 }
+
+// contentRemoved is contentChanged for edits and deletions, after which old text
+// must not turn up in a search either.
+func (s *Server) contentRemoved(c *gin.Context) {
+	s.found.Clear()
+	s.contentChanged(c)
+}
+
+// listsChanged drops the lists, which show excerpts and reaction counts.
+func (s *Server) listsChanged() {
+	if s.lists != nil {
+		s.lists.Clear()
+	}
+}
+
+// replyFrom answers from responses, which may be nil, and calls load on a miss.
+func replyFrom(c *gin.Context, responses *cache.Responses, key string, load func(context.Context) (any, error)) error {
+	ctx := c.Request.Context()
+	if responses == nil {
+		v, err := load(ctx)
+		return reply(c, http.StatusOK, v, err)
+	}
+	data, err := responses.Get(ctx, key, load)
+	if err != nil {
+		return err
+	}
+	c.Data(http.StatusOK, "application/json; charset=utf-8", data)
+	return nil
+}
+
+func pageKey(p models.PageRequest) string { return fmt.Sprintf("%d %d ", p.Page, p.PerPage) }
 
 // reply writes v, unless the call that produced it failed.
 func reply(c *gin.Context, status int, v any, err error) error {
@@ -54,8 +89,9 @@ func (s *Server) getCategory(c *gin.Context) error {
 	if !slugPattern.MatchString(slug) {
 		return errNotFound
 	}
-	category, err := s.store.Category(c.Request.Context(), slug)
-	return reply(c, http.StatusOK, category, err)
+	return replyFrom(c, s.lists, "category "+slug, func(ctx context.Context) (any, error) {
+		return s.store.Category(ctx, slug)
+	})
 }
 
 func (s *Server) getStats(c *gin.Context) error {
@@ -77,13 +113,13 @@ func (s *Server) search(c *gin.Context) error {
 	if err := bad.err(); err != nil {
 		return err
 	}
-	ctx := c.Request.Context()
-	if err := s.searches.Enter(ctx); err != nil {
-		return err
-	}
-	defer s.searches.Leave()
-	hits, err := s.store.Search(ctx, q, category, page)
-	return reply(c, http.StatusOK, hits, err)
+	return replyFrom(c, s.found, pageKey(page)+category+" "+strings.ToLower(q), func(ctx context.Context) (any, error) {
+		if err := s.searches.Enter(ctx); err != nil {
+			return nil, err
+		}
+		defer s.searches.Leave()
+		return s.store.Search(ctx, q, category, page)
+	})
 }
 
 func (s *Server) getUser(c *gin.Context) error {

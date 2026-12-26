@@ -5,42 +5,32 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
 )
 
-type threadRow struct {
-	ID             int64
-	Title          string
-	Excerpt        string
-	CategorySlug   string
-	CategoryName   string
-	AuthorID       int64
-	AuthorUsername string
-	AuthorRole     models.Role
-	ViewCount      int
-	ReplyCount     int
-	PostCount      int
-	ReactionCount  int
-	Locked         bool
-	Pinned         bool
-	CreatedAt      time.Time
-	LastActivityAt time.Time
-	LastPoster     string
-}
-
-func (r threadRow) model() models.Thread {
-	return models.Thread{
-		ID: r.ID, Title: r.Title, Excerpt: r.Excerpt,
-		Category:  models.CategoryRef{Slug: r.CategorySlug, Name: r.CategoryName},
-		Author:    models.Author{ID: r.AuthorID, Username: r.AuthorUsername, Role: r.AuthorRole},
-		ViewCount: r.ViewCount, ReplyCount: r.ReplyCount, PostCount: r.PostCount, ReactionCount: r.ReactionCount,
-		Locked: r.Locked, Pinned: r.Pinned,
-		CreatedAt: r.CreatedAt, LastActivityAt: r.LastActivityAt, LastPoster: r.LastPoster,
+// scanThreads copies rows by position, in the order of threadColumns. Matching
+// columns to fields by reflection took a sixth of the API's CPU.
+func scanThreads(query *gorm.DB) ([]models.Thread, error) {
+	rows, err := query.Rows()
+	if err != nil {
+		return nil, err
 	}
+	defer rows.Close()
+	threads := []models.Thread{}
+	for rows.Next() {
+		var t models.Thread
+		if err := rows.Scan(&t.ID, &t.Title, &t.Excerpt, &t.Category.Slug, &t.Category.Name,
+			&t.Author.ID, &t.Author.Username, &t.Author.Role,
+			&t.ViewCount, &t.ReplyCount, &t.PostCount, &t.ReactionCount,
+			&t.Locked, &t.Pinned, &t.CreatedAt, &t.LastActivityAt, &t.LastPoster); err != nil {
+			return nil, err
+		}
+		threads = append(threads, t)
+	}
+	return threads, rows.Err()
 }
 
 const (
@@ -109,18 +99,13 @@ func (db *DB) Threads(ctx context.Context, f ThreadFilter, p models.PageRequest)
 	}
 
 	// Page over the ids first, so that a deep OFFSET skips index entries and not joined rows.
-	var rows []threadRow
-	err := g.Raw(`
+	threads, err := scanThreads(g.Raw(`
 		SELECT `+threadColumns+`
 		FROM (SELECT t.id FROM threads t WHERE `+where+` ORDER BY `+order+` LIMIT ? OFFSET ?) page
 		JOIN threads t ON t.id = page.id `+threadJoins+`
-		ORDER BY `+order, append(args, p.PerPage, p.Offset())...).Scan(&rows).Error
+		ORDER BY `+order, append(args, p.PerPage, p.Offset())...))
 	if err != nil {
 		return none, err
-	}
-	threads := make([]models.Thread, len(rows))
-	for i, r := range rows {
-		threads[i] = r.model()
 	}
 	return models.NewPage(threads, p, total), nil
 }
@@ -130,15 +115,14 @@ func (db *DB) Thread(ctx context.Context, id int64) (models.Thread, error) {
 }
 
 func selectThread(g *gorm.DB, id int64) (models.Thread, error) {
-	var row threadRow
-	res := g.Raw(`SELECT `+threadColumns+` FROM threads t `+threadJoins+` WHERE t.id = ? AND t.deleted_at IS NULL`, id).Scan(&row)
-	if res.Error != nil {
-		return models.Thread{}, res.Error
+	threads, err := scanThreads(g.Raw(`SELECT `+threadColumns+` FROM threads t `+threadJoins+` WHERE t.id = ? AND t.deleted_at IS NULL`, id))
+	if err != nil {
+		return models.Thread{}, err
 	}
-	if res.RowsAffected == 0 {
+	if len(threads) == 0 {
 		return models.Thread{}, ErrNotFound
 	}
-	return row.model(), nil
+	return threads[0], nil
 }
 
 func (db *DB) threadsByID(ctx context.Context, ids []int64) (map[int64]models.Thread, error) {
@@ -146,12 +130,10 @@ func (db *DB) threadsByID(ctx context.Context, ids []int64) (map[int64]models.Th
 	if len(ids) == 0 {
 		return threads, nil
 	}
-	var rows []threadRow
-	err := db.gorm.WithContext(ctx).
-		Raw(`SELECT `+threadColumns+` FROM threads t `+threadJoins+` WHERE t.id IN ? AND t.deleted_at IS NULL`, ids).
-		Scan(&rows).Error
-	for _, r := range rows {
-		threads[r.ID] = r.model()
+	rows, err := scanThreads(db.gorm.WithContext(ctx).
+		Raw(`SELECT `+threadColumns+` FROM threads t `+threadJoins+` WHERE t.id IN ? AND t.deleted_at IS NULL`, ids))
+	for _, t := range rows {
+		threads[t.ID] = t
 	}
 	return threads, err
 }

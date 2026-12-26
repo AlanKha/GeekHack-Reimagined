@@ -11,7 +11,8 @@ make load SCRIPT=mixed.js                                 # adds writers; change
 
 - `read.js`: each visit opens home, a category and a thread. 30% go on to the last page of a long thread, 25% search.
 - `mixed.js`: the same readers plus 60 members who post, reply, edit and react. Half the replies hit one thread.
-- `capacity.js` with `capped.sh`: finds the limit of a 1 CPU, 512 MB API. See [docs/performance.md](../docs/performance.md).
+- `capacity.js` with `capped.sh`: finds the limit of a 1 CPU, 512 MB API.
+- `original/`: the comparison with the version before the rewrite. See [docs/performance.md](../docs/performance.md).
 
 `RATE` (visits started per second, default 20), `DURATION` (default 1m), `MEMBERS` and `API_URL` can be overridden.
 

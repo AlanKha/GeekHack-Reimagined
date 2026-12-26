@@ -29,6 +29,14 @@ const (
 	// they arrive faster than they finish, and every other page waits behind them.
 	searchSlots = 4
 	searchWait  = 2 * time.Second
+
+	// Search results are reused for a short time. A new post may take that long to
+	// be found, but an edit or a deletion clears them at once.
+	searchTTL      = 30 * time.Second
+	searchMaxBytes = 48 << 20
+	// Lists are cleared by every write. The TTL is only for view counts.
+	listTTL      = 5 * time.Second
+	listMaxBytes = 32 << 20
 )
 
 // Config is everything the server needs besides the store. The zero value works.
@@ -58,6 +66,8 @@ type Server struct {
 	cache     *cache.Cache
 	views     *views.Recorder
 	searches  *gate.Gate
+	found     *cache.Responses // search results
+	lists     *cache.Responses // thread lists and categories; nil with Redis
 	metrics   *metrics
 
 	stop       context.CancelFunc
@@ -82,11 +92,16 @@ func New(store database.Store, cfg Config) *Server {
 		cache:     cache.New(cfg.Redis),
 		views:     views.NewRecorder(store),
 		searches:  gate.New(searchSlots, searchWait),
+		found:     cache.NewResponses(searchTTL, searchMaxBytes),
+		lists:     cache.NewResponses(listTTL, listMaxBytes),
 		metrics:   newMetrics(),
 		stop:      stop,
 	}
 	if cfg.Redis != nil {
 		s.limiter = ratelimit.NewRedis(cfg.Redis)
+		// Redis means there may be other instances, whose writes would not clear
+		// ours. The site could then cache a list without the reply just posted.
+		s.lists = nil
 	}
 	s.router = s.routes()
 	s.background.Go(func() { s.cleanSessions(ctx) })

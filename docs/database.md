@@ -66,12 +66,16 @@ Three foreign keys have no index on purpose: `posts.author_id`, `threads.last_po
 `websearch_to_tsquery` over generated `tsvector` columns: titles have weight A and bodies weight C. The result is the
 best post per thread. Ranking needs every candidate row, so the number of candidates is capped:
 
-1. Up to 1,000 matching titles, newest first.
-2. Matches among the newest 10,000 posts, up to 1,000.
-3. Only if step 2 did not fill up: up to 1,000 matches from the GIN index.
+1. Up to 500 matching titles, newest first.
+2. Matches among the newest 5,000 posts, up to 500.
+3. Only if step 2 found fewer than 200: up to 500 matches from the GIN index.
 
-A search with fewer than 1,000 matching posts is ranked in full, unless it has a phrase or a category filter. Those are
-checked on up to 10,000 index matches, since GIN stores neither word positions nor categories.
+A search with fewer than 200 recent and 500 indexed matches is ranked in full, unless it has a phrase or a category
+filter. Those are checked on up to 10,000 index matches, since GIN stores neither word positions nor categories.
+
+Step 2 checks each thread in a scalar subquery. As a join, the planner read the whole window, reordered it by thread and
+then applied the limit, so a common word returned 1,000 matches from the oldest threads instead of the newest posts. JIT
+compilation is off for searches: it added up to 28 ms to queries that run in under 20.
 
 What this gives up:
 
@@ -90,7 +94,8 @@ bench seed: 1,000,000 posts (9,624 of them tombstones), 50,000 threads, 10,000 u
 Its text is generated from a small vocabulary, so "common" is extreme: `switch` is in 57% of posts.
 
 Time for the whole store call, all queries and round trips included, over 300 sequential runs. Other work was running
-on the machine (load average 12 to 20), so read the p99 column as pessimistic.
+on the machine (load average 12 to 20), so read the p99 column as pessimistic. The search rows are from before the query was
+reworked; [performance.md](performance.md) has the current throughput.
 
 | Call | p50 ms | p99 ms |
 | --- | ---: | ---: |

@@ -76,6 +76,7 @@ func (s *Server) updatePost(c *gin.Context, me models.Me) error {
 		return err
 	}
 	post, err := s.store.UpdatePost(c.Request.Context(), id, content, audit)
+	s.contentRemoved(c)
 	return reply(c, http.StatusOK, post, err)
 }
 
@@ -91,7 +92,7 @@ func (s *Server) deletePost(c *gin.Context, me models.Me) error {
 	if err := s.store.DeletePost(c.Request.Context(), id, audit); err != nil {
 		return err
 	}
-	s.contentChanged(c)
+	s.contentRemoved(c)
 	c.Status(http.StatusNoContent)
 	return nil
 }
@@ -133,6 +134,7 @@ func (s *Server) setReaction(c *gin.Context, me models.Me) error {
 		return fieldErrors{"type": "Must be like, love, laugh or thock."}.err()
 	}
 	counts, err := s.store.SetReaction(c.Request.Context(), me.ID, id, body.Type)
+	s.listsChanged()
 	return reply(c, http.StatusOK, counts, err)
 }
 
@@ -142,5 +144,6 @@ func (s *Server) clearReaction(c *gin.Context, me models.Me) error {
 		return err
 	}
 	counts, err := s.store.ClearReaction(c.Request.Context(), me.ID, id)
+	s.listsChanged()
 	return reply(c, http.StatusOK, counts, err)
 }

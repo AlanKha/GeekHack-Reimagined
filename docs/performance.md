@@ -1,44 +1,87 @@
 # Performance
 
+## Against the original project
+
+**21,081 page views/s against 184: about 114 times the throughput on the same limits.** The original is commit `1ff593f`,
+the last one before the rewrite. Both ran in the same containers: API with 3 CPUs and 512 MB, Postgres with 2 CPUs and
+2 GB, the same 50,000 threads and 990,376 visible posts, each copied into its own schema.
+
+| Three alternating 30 s runs | Original | Now |
+| --- | ---: | ---: |
+| Page views/s | 184, 186, 183 | 21,430, 20,845, 21,081 |
+| Requests/s, median | 295 | 42,162 |
+| p95, median | 37 ms | 9.9 ms |
+| Errors | 0 | 0 |
+| API CPUs used of 3 | 0.16 | 2.2 |
+| Page views/s with 1 API CPU, one 8 s run | 186 | 9,504 |
+
+Why:
+
+- The original's rate limiter took one global mutex and released it only after the request had finished, so the whole
+  API answered one request at a time. More CPUs or connections change nothing.
+- Every thread list ran `count(*)` over all matching threads. The totals are now counters kept in the same transaction.
+- Lists are now kept as encoded JSON until the next write.
+
+What the number does and does not say:
+
+- It is throughput of browsing: 30% home, 30% a category page, 40% a thread. It is not how much faster one page loads.
+- It counts page views, because the original needs 1.6 requests for one on average and this version 2.
+- Search is left out: the original has none. So is the 100,000-post thread: the original loads all posts of a thread at
+  once, and one request for this one took it past 512 MB and the kernel killed it.
+- The load is closed-loop (`wrk`, 8 connections for the original, 96 now, near the best throughput of each) and read-only.
+- 20,000 client addresses were simulated and no rate limit was reached. The original had its Redis cache.
+
+To repeat it: build `backend/` of `1ff593f`, let it create its schema in a database named `orig`, run
+`loadtest/original/convert.sh` in the Postgres container, then `wrk -s loadtest/original/views.lua` with `VERSION=orig` or
+`new` and `SLUGS` set to the category slugs in id order.
+
 ## Capped run
 
-**1,470 requests/s for 60 s with a p95 of 10.2 ms, a p99 of 32.2 ms and no errors**, against 1,000,000 posts, with the
-API limited to 1 CPU and 512 MB and Postgres to 2 CPUs and 2 GB. About 1,120 of those requests/s read Postgres. These
-are medians of three runs, all of which passed.
+**5,250 requests/s for 60 s with a p95 of 6 ms and a p99 of 35 ms**, search included, with the API limited to 1 CPU and
+512 MB and Postgres to 2 CPUs and 2 GB. These are medians of three runs, all of which passed. The rewrite before this round
+of work sustained 1,890 on the same setup, so it is 2.8 times that.
 
-| Page views/s | Duration | req/s | p95 ms | p99 ms | 429s | API / Postgres CPUs | |
-| ---: | --- | ---: | ---: | ---: | ---: | --- | --- |
-| 300 | 20 s | 628 | 6.3 | 27 | 0 | 0.19 / 0.66 | pass |
-| 600 | 20 s | 1,254 | 8.9 | 30 | 0 | 0.34 / 1.27 | pass |
-| 800 | 20 s | 1,680 | 22.5 | 107 | 0 | 0.44 / 1.81 | pass |
-| 1,000 | 20 s | 2,094 | 34.6 | 2,006 | 152 | 0.48 / 2.00 | fail |
-| 900 | 45 s | 1,889 | 36.5 | 1,173 | 129 | 0.47 / 2.00 | fail |
-| 800 | 60 s | 1,683 | 50.9 | 2,030 | 881 | 0.50 / 2.00 | fail |
-| 800 | 60 s | 1,676 | 20.6 | 74 | 0 | 0.42 / 1.68 | pass |
-| 800 | 60 s | 1,683 | 18.3 | 59 | 0 | 0.42 / 1.71 | pass |
-| **700** | 60 s | 1,470 | 10.2 | 32 | 0 | 0.38 / 1.48 | pass |
-| **700** | 60 s | 1,474 | 10.2 | 34 | 0 | 0.39 / 1.46 | pass |
-| **700** | 60 s | 1,467 | 9.3 | 32 | 0 | 0.37 / 1.41 | pass |
+| Version | Page views/s | req/s | p95 ms | p99 ms | 429s | API / Postgres CPUs | |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| now | 3,000 | 6,301 | 37.9 | 1,927 | 479 | 0.67 / 2.00 | fail |
+| **now** | 2,500 | 5,252 | 34.9 | 685 | 208 | 0.68 / 1.86 | pass |
+| **now** | 2,500 | 5,246 | 6.0 | 35 | 0 | 0.62 / 1.61 | pass |
+| **now** | 2,500 | 5,247 | 3.4 | 23 | 0 | 0.64 / 1.61 | pass |
+| before | 900 | 1,887 | 48.9 | 394 | 0 | 0.51 / 1.84 | pass |
+| before | 900 | 1,891 | 36.6 | 128 | 0 | 0.50 / 1.84 | pass |
+| before | 900 | 1,888 | 49.3 | 899 | 0 | 0.51 / 1.94 | pass |
 
-Every run is listed, in order. 800 is not the headline because it failed one time in three.
+All runs are 60 s, in order. "Before" was not tried above 900; Postgres was then at 1.84 to 1.94 of its 2 CPUs.
 
-Postgres is the limit. The API never used more than half of its CPU or 60 MB of memory. When Postgres reaches 2 CPUs,
-searches queue and are refused after 2 s; in the failed 800 run every other endpoint still had a p99 under 60 ms.
-Search is also the slowest endpoint at 700: p95 37 to 47 ms, and 77 to 103 ms for a phrase within a category.
+What changed: one search query was 89% of all database time. It now stops after 200 recent matches, checks threads
+without a join, and does not trigger JIT compilation. Results are reused for 30 s, and the benchmark repeats its 103 words
+and 5 phrases, so part of the gain is that cache. Thread lists are cached until the next write, rows are copied without
+reflection, and markdown is stripped without running expressions that cannot match.
 
-The mix, dataset, warm-up and pass rule are those described under Method below. Differences: containers in a 4-CPU
-Linux VM (Colima, containerd) on an Apple M2, PostgreSQL 16.16, and k6 on macOS outside the limits. The API process was
-not restarted between runs. An M2 core is faster than a typical shared cloud vCPU, and the network was local, so a
-small hosted server will manage less. Reads only;
-reads and writes together are measured below, without limits.
+k6 runs in a container without limits next to the API, in a 7-CPU Linux VM (Colima, containerd) on an Apple M2. Earlier
+runs with k6 on macOS gave 1,470 requests/s for the "before" version; above 3,000 the tunnel into the VM failed, which is
+why both versions were measured again. An M2 core is faster than a typical shared cloud vCPU and the network was local,
+so a small hosted server will manage less.
+
+### The ceiling of one CPU
+
+Requests/s from one capped CPU doing nothing but answering from memory, `wrk` with 128 connections:
+
+| Server | 2-byte body | 7 KB body |
+| --- | ---: | ---: |
+| Go `net/http` | 120,759 | 78,531 |
+| nginx | 227,503 | |
+| Go, raw TCP, no HTTP parsing | 296,064 | 191,015 |
 
 ```sh
-colima start -p ghbench --runtime containerd --cpu 4 --memory 5
-loadtest/capped.sh
-RATE=700 DURATION=60s k6 run loadtest/capacity.js
+colima start -p ghbench --runtime containerd --cpu 7 --memory 6
+loadtest/capped.sh up
+loadtest/capped.sh run 2500 60
 ```
 
 ## Uncapped run on a shared laptop
+
+_From before the search and caching work above._
 
 **These numbers are provisional.** k6, the API and Postgres ran together on one Apple M2 (8 cores, 16 GB) over
 loopback, with no CPU or memory limits, while browsers and other builds were running. They show how the parts behave
