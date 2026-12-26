@@ -1,86 +1,159 @@
-/**
- * Server-side API utilities for SSR/ISR
- * These functions run on the server and don't use localStorage
- */
-
+import 'server-only';
+import { headers } from 'next/headers';
+import { cache } from 'react';
+import { CLIENT_IP_HEADER } from '@/lib/client-ip';
+import { env } from '@/lib/env';
 import type {
-  CategorySummary,
-  ThreadSummary,
-  ThreadDetail,
-  PostSummary,
-  PaginatedResponse,
-} from './schemas';
+  ApiErrorBody,
+  Category,
+  PostPage,
+  SearchPage,
+  Stats,
+  Thread,
+  ThreadPage,
+  ThreadSort,
+  User,
+} from './types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api';
+export const PER_PAGE = 20;
+const TIMEOUT_MS = 8_000;
 
-/**
- * Server-side fetch wrapper with error handling
- */
-async function serverFetch<T>(
-  path: string,
-  options: { revalidate?: number | false } = {},
-): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    next: { revalidate: options.revalidate ?? 60 },
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  });
+export type ApiFailure = Omit<ApiErrorBody, 'code'> & {
+  /** `unreachable` means there was no usable answer: refused, timed out, or not JSON. */
+  code: ApiErrorBody['code'] | 'unreachable';
+  status: number;
+  retryAfter?: number;
+};
 
-  if (!res.ok) {
-    throw new Error(`Failed to fetch ${path}: ${res.status} ${res.statusText}`);
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiFailure };
+
+/** Cache tags. Every write in app/actions.ts expires the ones it touches. */
+export const tags = {
+  categories: 'categories',
+  threads: 'threads',
+  stats: 'stats',
+  posts: 'posts',
+  thread: (id: number | string) => `thread:${id}`,
+  user: (username: string) => `user:${username.toLowerCase()}`,
+};
+
+async function request<T>(path: string, init: RequestInit): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(`${env.apiUrl}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    return {
+      ok: false,
+      error: { code: 'unreachable', status: 0, message: 'The forum server is not answering.' },
+    };
   }
 
-  return res.json();
+  if (response.status === 204) return { ok: true, data: undefined as T };
+
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok && body !== null) return { ok: true, data: body as T };
+
+  const error = (body as { error?: ApiErrorBody } | null)?.error;
+  const retryAfter = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
+  return {
+    ok: false,
+    error: {
+      code: error?.code ?? (response.status === 429 ? 'rate_limited' : 'unreachable'),
+      message: error?.message ?? 'The forum server gave an answer we could not read.',
+      fields: error?.fields,
+      status: response.status,
+      ...(retryAfter > 0 && { retryAfter }),
+    },
+  };
 }
 
 /**
- * Fetch all categories (SSR)
+ * Public, cached, and the same for everybody. `null` when the API says 404; throws on an outage.
+ * The secret without a client IP says "rendering for everyone", which no single visitor is
+ * rate-limited for.
  */
-export async function fetchCategories(): Promise<
-  PaginatedResponse<CategorySummary>
-> {
-  return serverFetch<PaginatedResponse<CategorySummary>>('/categories', {
-    revalidate: 300, // 5 minutes - categories change rarely
+async function read<T>(path: string, cacheTags: string[], revalidate = 60): Promise<T | null> {
+  const result = await request<T>(path, {
+    headers: env.proxySecret ? { 'X-Proxy-Secret': env.proxySecret } : {},
+    next: { tags: cacheTags, revalidate },
+  });
+  if (result.ok) return result.data;
+  if (result.error.status === 404 || result.error.status === 400) return null;
+  throw new Error(`API ${path}: ${result.error.status} ${result.error.message}`);
+}
+
+/** On behalf of one visitor and never cached. */
+export async function callAs<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  { token, body }: { token?: string; body?: unknown } = {},
+): Promise<ApiResult<T>> {
+  const incoming = await headers();
+  const outgoing = new Headers({ Accept: 'application/json' });
+  if (token) outgoing.set('Authorization', `Bearer ${token}`);
+  if (body !== undefined) outgoing.set('Content-Type', 'application/json');
+  const ip = incoming.get(CLIENT_IP_HEADER);
+  if (ip && env.proxySecret) {
+    outgoing.set('X-Client-IP', ip);
+    outgoing.set('X-Proxy-Secret', env.proxySecret);
+  }
+  return request<T>(path, {
+    method,
+    headers: outgoing,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
   });
 }
 
-/**
- * Fetch category by slug with threads (ISR)
- */
-export async function fetchCategoryBySlug(
-  slug: string,
-  page: number = 1,
-  perPage: number = 20,
-): Promise<{
-  category: CategorySummary;
-  threads: PaginatedResponse<ThreadSummary>;
-}> {
-  const params = new URLSearchParams({
-    page: String(page),
-    per_page: String(perPage),
-  });
-  return serverFetch(`/categories/${slug}?${params}`, {
-    revalidate: 60, // 1 minute
-  });
-}
+const segment = encodeURIComponent;
 
-/**
- * Fetch thread by ID with posts (ISR)
- */
-export async function fetchThread(
-  id: number,
-  page: number = 1,
-  perPage: number = 20,
-): Promise<{
-  thread: ThreadDetail;
-  posts: PaginatedResponse<PostSummary>;
-}> {
-  const params = new URLSearchParams({
-    page: String(page),
-    per_page: String(perPage),
-  });
-  return serverFetch(`/threads/${id}?${params}`, {
-    revalidate: 30, // 30 seconds - threads are more dynamic
-  });
+export const getCategories = cache(async () => {
+  const result = await read<{ data: readonly Category[] }>(
+    '/api/categories',
+    [tags.categories],
+    60,
+  );
+  return result?.data ?? [];
+});
+
+export const getThreads = cache(
+  (page: number, sort: ThreadSort = 'active', category?: string, perPage = PER_PAGE) => {
+    const query = new URLSearchParams({ sort, page: `${page}`, per_page: `${perPage}` });
+    if (category) query.set('category', category);
+    return read<ThreadPage>(`/api/threads?${query}`, [tags.threads]);
+  },
+);
+
+export const getThread = cache((id: string) =>
+  read<Thread>(`/api/threads/${segment(id)}`, [tags.thread(id)], 300),
+);
+
+export const getPosts = cache((id: string, page: number) =>
+  read<PostPage>(
+    `/api/threads/${segment(id)}/posts?page=${page}&per_page=${PER_PAGE}`,
+    [tags.thread(id), tags.posts],
+    300,
+  ),
+);
+
+export const getUser = cache((username: string) =>
+  read<User>(`/api/users/${segment(username)}`, [tags.user(username)]),
+);
+
+export const getUserThreads = cache((username: string, page: number) =>
+  read<ThreadPage>(`/api/users/${segment(username)}/threads?page=${page}&per_page=${PER_PAGE}`, [
+    tags.user(username),
+    tags.threads,
+  ]),
+);
+
+export const getStats = cache(() => read<Stats>('/api/stats', [tags.stats], 300));
+
+export function search(q: string, page: number, category?: string) {
+  const query = new URLSearchParams({ q, page: `${page}`, per_page: `${PER_PAGE}` });
+  if (category) query.set('category', category);
+  return callAs<SearchPage>('GET', `/api/search?${query}`);
 }

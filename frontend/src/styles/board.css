@@ -1,0 +1,330 @@
+/* The drawn keyboard, the desk it sits on, and the small caps that stand for people. */
+.board {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 26px 22px rgb(0 0 0 / 0.28));
+}
+.board-side {
+  fill: color-mix(in oklab, var(--case), #000 32%);
+}
+.board-case {
+  fill: var(--case);
+}
+.board-well {
+  fill: color-mix(in oklab, var(--case), #000 62%);
+}
+.key {
+  --cap: var(--alpha);
+  --legend: var(--alpha-ink);
+}
+.key-m {
+  --cap: var(--mod);
+  --legend: var(--mod-ink);
+}
+.key-x {
+  --cap: var(--accent);
+  --legend: var(--accent-ink);
+}
+/* What tells one set from another: which keys break the pattern, and how. */
+.row-1.key-m {
+  --legend: var(--row1, var(--mod-ink));
+}
+.row-2.key-m {
+  --legend: var(--row2, var(--mod-ink));
+}
+.row-3.key-m {
+  --legend: var(--row3, var(--mod-ink));
+}
+.row-4.key-m {
+  --legend: var(--row4, var(--mod-ink));
+}
+.key[data-code='Escape'] {
+  --cap: var(--esc, var(--accent));
+  --legend: var(--esc-ink, var(--accent-ink));
+}
+.key[data-code='Enter'] {
+  --legend: var(--enter-ink, var(--accent-ink));
+}
+.key[data-code='Space'] {
+  --cap: var(--space, var(--alpha));
+}
+.key[data-code='ControlRight'] {
+  --cap: var(--fn, var(--mod));
+}
+.key[data-code^='Arrow'] {
+  --cap: var(--arrow, var(--mod));
+}
+.key-skirt {
+  fill: color-mix(in oklab, var(--cap), #000 20%);
+  transition: fill 80ms;
+}
+.key-face {
+  fill: var(--cap);
+}
+.key text {
+  fill: var(--legend);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  user-select: none;
+}
+.key-top {
+  transition: transform 110ms cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.key[data-down] .key-top {
+  transform: translateY(5px);
+  transition-duration: 30ms;
+}
+.key[data-down] .key-skirt {
+  fill: color-mix(in oklab, var(--cap), #000 38%);
+}
+
+.desk {
+  background: var(--desk);
+  color: var(--on-desk);
+}
+.desk ::selection {
+  background: var(--on-desk);
+  color: var(--desk);
+}
+
+/* Home */
+.hero {
+  overflow: hidden;
+}
+.hero-inner {
+  position: relative;
+  display: grid;
+  padding-block: 2rem 1.25rem;
+}
+.hero h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.25rem, 1.1rem + 4.4vw, 4.25rem);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+}
+.hero-board {
+  width: 150%;
+  margin: 1.75rem 0 1.5rem;
+  rotate: -5deg;
+  transform-origin: 0 50%;
+}
+.hero-board .key {
+  cursor: pointer;
+}
+.hero-tools {
+  position: relative;
+  display: grid;
+  gap: 0.5rem;
+}
+@media (min-width: 56rem) {
+  .hero-inner {
+    grid-template-columns: minmax(0, 27rem) minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    height: 32.5rem;
+    padding-block: 3.5rem 2rem;
+  }
+  .hero-board {
+    position: absolute;
+    left: 45%;
+    top: 4rem;
+    width: 60rem;
+    margin: 0;
+    rotate: -9deg;
+    transform-origin: 30% 50%;
+  }
+  .hero-tools {
+    grid-column: 1;
+  }
+}
+.desk-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding-inline: 1.125rem;
+  border: 1.5px solid currentColor;
+  border-radius: 10px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: scale 120ms;
+}
+.desk-button:hover {
+  background: color-mix(in oklab, var(--on-desk) 12%, transparent);
+}
+.desk-button:active {
+  scale: 0.97;
+}
+.desk-button-solid,
+.desk-button-solid:hover {
+  border-color: var(--on-desk);
+  background: var(--on-desk);
+  color: var(--desk);
+}
+.hero-tools .desk-button {
+  min-height: 1.75rem;
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+}
+.swatch {
+  width: 1.625rem;
+  height: 1.625rem;
+  border: 2px solid var(--swatch-ring);
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--alpha) 50%, var(--face) 50%);
+  transition: translate 120ms;
+}
+.hero {
+  --swatch-ring: var(--on-desk);
+}
+.swatch[aria-pressed='true'] {
+  outline: 2px solid var(--swatch-ring);
+  outline-offset: 2px;
+}
+.swatch:hover {
+  translate: 0 -3px;
+}
+
+/* Category and thread pages */
+.desk-inner {
+  position: relative;
+  overflow: hidden;
+  padding-block: 1.5rem 2rem;
+}
+.desk-text {
+  position: relative;
+  max-width: 46rem;
+}
+.desk-peek {
+  display: none;
+}
+@media (min-width: 68rem) {
+  .bleed.desk {
+    overflow: hidden;
+  }
+  .desk-inner {
+    overflow: visible;
+    padding-block: 2rem 2.75rem;
+  }
+  .desk-peek {
+    display: block;
+    position: absolute;
+    z-index: 0;
+    left: calc(100% - 20rem);
+    top: 1.5rem;
+    width: 46rem;
+    rotate: -12deg;
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+}
+
+/* One cap on a mat */
+.mark-tile {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9px;
+  background: var(--desk);
+}
+.mark-tile::before,
+.mark-tile::after {
+  content: '';
+  position: absolute;
+}
+.mark-tile::before {
+  inset: 22%;
+  border-radius: 22%;
+  background: color-mix(in oklab, var(--alpha), #000 24%);
+}
+.mark-tile::after {
+  inset: 25% 28% 34%;
+  border-radius: 18%;
+  background: var(--alpha);
+}
+.mark-tile[data-small] {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 4px;
+}
+.mark-tile[data-small]::before,
+.mark-tile[data-small]::after {
+  content: none;
+}
+
+/* People */
+.avatar {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding-bottom: 0.25rem;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--face), #000 22%);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+.avatar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 1px 3px 6px;
+  border-radius: 7px;
+  background: var(--face);
+}
+.avatar[data-large] {
+  width: 5rem;
+  height: 5rem;
+  padding-bottom: 0.5rem;
+  border-radius: 18px;
+  font-size: 1.75rem;
+}
+.avatar[data-large]::before {
+  inset: 2px 6px 12px;
+  border-radius: 13px;
+}
+
+/* Log in and register */
+.auth {
+  display: grid;
+}
+.auth-form {
+  width: 100%;
+  max-width: 28rem;
+  margin-inline: auto;
+  padding: 2.5rem 1rem 0;
+}
+.auth-desk {
+  display: none;
+}
+@media (min-width: 56rem) {
+  .auth {
+    grid-template-columns: 1fr 1fr;
+    min-height: calc(100dvh - 4rem);
+    margin-bottom: -5rem;
+  }
+  .auth-form {
+    padding-block: 4rem;
+  }
+  .auth-desk {
+    display: block;
+    position: relative;
+    overflow: hidden;
+  }
+  .auth-desk .board {
+    position: absolute;
+    left: 14%;
+    top: 24%;
+    width: 64rem;
+    rotate: -14deg;
+    transform-origin: 0 50%;
+  }
+}

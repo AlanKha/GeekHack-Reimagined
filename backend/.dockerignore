@@ -1,0 +1,9 @@
+.devdb
+.env*
+bin
+coverage*
+*.test
+*.md
+**/*_test.go
+Dockerfile
+.dockerignore

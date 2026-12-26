@@ -1,498 +1,89 @@
-# GeekHack Backend
+# API
 
-This is the backend for the GeekHack application, a high-performance forum platform built with Go and Gin. The backend has been optimized for scalability with denormalized data structures, strategic indexing, and efficient DTOs.
+The Go API behind GeekHack Reimagined. [`docs/openapi.yaml`](../docs/openapi.yaml) is the contract, and
+the tests check every response against it.
 
-## 🚀 Performance Optimizations
+## Run
 
-- **70-90% faster API responses** through denormalized data
-- **Strategic database indexing** for common query patterns
-- **DTO-based responses** reducing payload size by 30-50%
-- **Soft deletes** preserving data integrity
-- **Type-safe enums** for better validation
-
-## Project Structure
-
-```text
-backend/
-├───cmd/
-│   └───main.go                   # Entry point of the application
-├───internal/
-│   ├───database/                 # Database connection and migration
-│   │   ├───database.go           # Main database client
-│   │   └───datastore.go          # Interface definitions
-│   ├───handlers/                 # HTTP handlers for API endpoints
-│   │   ├───{auth,thread,post, etc.}/
-│   │   │   ├───{X}_handler.go    # Enhanced with session support
-│   │   │   └───{X}_handler_test.go
-│   │   ├───common/
-│   │   │   └───common_handler.go
-│   │   └───forum_handler.go       # New forum statistics
-│   ├───middleware/                # Gin middleware
-│   │   ├───require_auth.go
-│   │   └───require_auth_test.go
-│   ├───models/                   # Optimized GORM models
-│   │   ├───user.go               # Enhanced with reputation, counts
-│   │   ├───category.go           # Denormalized counts, activity tracking
-│   │   ├───thread.go             # Activity tracking, post counting
-│   │   ├───post.go               # Soft deletes, reaction counts
-│   │   ├───reaction.go           # Type-safe enums
-│   │   ├───moderation_log.go     # Comprehensive audit trail
-│   │   ├───user_session.go       # New session management
-│   │   ├───dto.go                # Optimized response objects
-│   │   └───methods.go            # Business logic helpers
-│   ├───tests/                    # Test utilities
-│   │   └───test_utils.go         # Enhanced test database setup
-│   └───utils/                    # Utility functions
-│       ├───error_response.go
-│       └───error_response_test.go
-├───go.mod
-├───go.sum
-├───Dockerfile
-└───README.md
+```sh
+go run ./cmd/dev          # everything: embedded Postgres, migrations, demo data, API on :8080
+go run ./cmd/api          # the API alone, against DATABASE_URL (applies pending migrations)
+go test -race ./...       # starts its own Postgres; set TEST_DATABASE_URL to use another server
+go test -bench . -run '^$' ./internal/ratelimit
 ```
 
-## Database Models
-
-### Core Models
-
-- **User** - Enhanced with reputation scoring, denormalized post/thread counts, and activity tracking
-- **Category** - Optimized with denormalized counts, slugs, and display ordering
-- **Thread** - Activity tracking, post counting, and soft delete support
-- **Post** - Post numbering, soft deletes, and reaction counts
-- **Reaction** - Type-safe enums with unique constraints
-
-### New Models
-
-- **UserSession** - Secure session management with IP tracking
-- **ThreadSubscription** - Thread watching/subscription system
-- **ModerationLog** - Comprehensive moderation audit trail
-
-### Response DTOs
-
-Optimized data transfer objects for better performance:
-
-- **UserProfile** - Public user data (excludes sensitive fields)
-- **CategorySummary** - Category with denormalized counts
-- **ThreadSummary** - Thread listings with user/category info
-- **ThreadDetail** - Full thread data with content
-- **PostSummary** - Post data with user info
-- **PaginatedResponse** - Consistent pagination wrapper
-
-## API Endpoints
-
-### Auth
-
-- **Register**
-
-  - **Method:** `POST`
-  - **Path:** `/register`
-  - **Auth:** None
-  - **Body:**
-
-    ```json
-    {
-      "username": "string",
-      "email": "string",
-      "password": "string"
-    }
-    ```
-
-  - **Response:** User created message
-  - **Notes:** Sets `JoinedAt` and `LastSeen` timestamps
-
-- **Login**
-
-  - **Method:** `POST`
-  - **Path:** `/login`
-  - **Auth:** None
-  - **Body:**
-
-    ```json
-    {
-      "email": "string",
-      "password": "string"
-    }
-    ```
-
-  - **Response:** JWT token and cookie
-  - **Notes:** Updates `LastSeen` timestamp
-
-- **Validate**
-  - **Method:** `GET`
-  - **Path:** `/validate`
-  - **Auth:** Required (JWT in `Authorization` header or cookie)
-
-### Categories
-
-- **Create Category**
-
-  - **Method:** `POST`
-  - **Path:** `/api/categories`
-  - **Auth:** Required
-  - **Body:**
-
-    ```json
-    {
-      "name": "string",
-      "description": "string",
-      "slug": "string",
-      "display_order": "number"
-    }
-    ```
-
-  - **Response:** `CategorySummary` DTO
-
-- **Get Categories**
-
-  - **Method:** `GET`
-  - **Path:** `/api/categories`
-  - **Auth:** None
-  - **Response:** Array of `CategorySummary` DTOs with denormalized counts
-
-- **Get Category**
-
-  - **Method:** `GET`
-  - **Path:** `/api/categories/:id`
-  - **Auth:** None
-  - **Response:** `CategorySummary` DTO
-
-### Threads
-
-- **Create Thread**
-
-  - **Method:** `POST`
-  - **Path:** `/api/threads`
-  - **Auth:** Required
-  - **Body:**
-
-    ```json
-    {
-      "title": "string",
-      "content": "string",
-      "category_id": "number"
-    }
-    ```
-
-  - **Response:** `ThreadSummary` DTO
-  - **Notes:** Sets initial post count, activity tracking
-
-- **Get Threads**
-
-  - **Method:** `GET`
-  - **Path:** `/api/threads`
-  - **Auth:** None
-  - **Response:** Array of `ThreadSummary` DTOs with user/category info
-
-- **Get Thread**
-
-  - **Method:** `GET`
-  - **Path:** `/api/threads/:id`
-  - **Auth:** None
-  - **Response:** `ThreadDetail` DTO
-  - **Notes:** Increments view count
-
-- **Update Thread**
-
-  - **Method:** `PUT`
-  - **Path:** `/api/threads/:id`
-  - **Auth:** Required (owner or moderator)
-  - **Body:**
-
-    ```json
-    {
-      "title": "string",
-      "content": "string"
-    }
-    ```
-
-- **Delete Thread**
-  - **Method:** `DELETE`
-  - **Path:** `/api/threads/:id`
-  - **Auth:** Required (owner or moderator)
-  - **Notes:** Soft delete preserves data integrity
-
-### Posts
-
-- **Create Post**
-
-  - **Method:** `POST`
-  - **Path:** `/api/threads/:id/posts`
-  - **Auth:** Required
-  - **Body:**
-
-    ```json
-    {
-      "content": "string"
-    }
-    ```
-
-  - **Response:** `PostSummary` DTO
-  - **Notes:** Auto-assigns post number, updates thread counts
-
-- **Get Post**
-
-  - **Method:** `GET`
-  - **Path:** `/api/posts/:id`
-  - **Auth:** None
-  - **Response:** `PostSummary` DTO
-
-- **Update Post**
-
-  - **Method:** `PUT`
-  - **Path:** `/api/posts/:id`
-  - **Auth:** Required (owner or moderator)
-  - **Body:**
-
-    ```json
-    {
-      "content": "string"
-    }
-    ```
-
-  - **Notes:** Sets `EditedAt` timestamp
-
-- **Delete Post**
-  - **Method:** `DELETE`
-  - **Path:** `/api/posts/:id`
-  - **Auth:** Required (owner or moderator)
-  - **Notes:** Soft delete preserves thread integrity
-
-### Users
-
-- **Get User**
-
-  - **Method:** `GET`
-  - **Path:** `/api/users/:id`
-  - **Auth:** None
-  - **Response:** `UserProfile` DTO (excludes sensitive data)
-
-- **Update User**
-  - **Method:** `PUT`
-  - **Path:** `/api/users/:id`
-  - **Auth:** Required (owner)
-  - **Body:**
-
-    ```json
-    {
-      "avatar_url": "string",
-      "signature": "string"
-    }
-    ```
-
-### Reactions
-
-- **Create Reaction**
-
-  - **Method:** `POST`
-  - **Path:** `/api/posts/:id/reactions`
-  - **Auth:** Required
-  - **Body:**
-
-    ```json
-    {
-      "reaction_type": "like|dislike|love|laugh|angry"
-    }
-    ```
-
-  - **Notes:** Type-safe enums, unique constraint per user/post
-
-- **Get Reactions**
-  - **Method:** `GET`
-  - **Path:** `/api/posts/:id/reactions`
-  - **Auth:** None
-
-### Moderation
-
-- **Create Moderation Log**
-
-  - **Method:** `POST`
-  - **Path:** `/api/moderation-logs`
-  - **Auth:** Required (moderator)
-  - **Body:**
-
-    ```json
-    {
-      "UserID": "number",
-      "Action": "ban|unban|lock|unlock|pin|unpin|edit|delete|move",
-      "Reason": "string",
-      "ThreadID": "number (optional)",
-      "PostID": "number (optional)"
-    }
-    ```
-
-- **Get Moderation Logs**
-  - **Method:** `GET`
-  - **Path:** `/api/moderation-logs`
-  - **Auth:** Required (moderator)
-
-### Forum Statistics (New)
-
-- **Get Forum Stats**
-
-  - **Method:** `GET`
-  - **Path:** `/api/forum/stats`
-  - **Auth:** None
-  - **Response:** Forum-wide statistics
-
-- **Get Categories with Stats**
-
-  - **Method:** `GET`
-  - **Path:** `/api/forum/categories`
-  - **Auth:** None
-  - **Response:** Categories with denormalized counts
-
-- **Get Threads by Category**
-  - **Method:** `GET`
-  - **Path:** `/api/forum/categories/:id/threads`
-  - **Query:** `?page=1&per_page=20`
-  - **Auth:** None
-  - **Response:** Paginated thread listings
-  
-## 🏗️ Architecture Features
-
-### Performance Optimizations
-
-- **Denormalized Data**: Thread counts, post counts, and user statistics cached for instant access
-- **Strategic Indexing**: Composite indexes for common query patterns (category + activity, user + created_at, etc.)
-- **DTO Responses**: Optimized response objects that include only necessary data
-- **Soft Deletes**: Data preservation with performance-friendly filtering
-- **Type Safety**: Strongly typed enums prevent invalid data states
-
-### Database Design
-
-- **Scalable Relations**: Optimized foreign key relationships with proper indexing
-- **Activity Tracking**: Last activity timestamps for sorting and relevance
-- **Flexible Metadata**: JSON fields for extensible data storage
-- **Audit Trails**: Comprehensive moderation logging
-- **Session Management**: Secure user session tracking with IP validation
-
-### Security Features
-
-- **JWT Authentication**: Stateless token-based authentication
-- **Role-based Access**: User/Moderator/Admin permission system  
-- **Input Validation**: Strong typing and enum constraints
-- **Session Security**: IP tracking and token expiration
-- **Data Privacy**: Public DTOs exclude sensitive information
-
-## 🧪 Testing
-
-The backend includes comprehensive test coverage:
-
-- **Handler Tests**: 14 test cases covering all endpoints
-- **Integration Tests**: End-to-end API workflow testing
-- **Model Tests**: Database relationship and constraint validation
-- **Performance Tests**: Response time and query optimization validation
-
-**Test Results:**
-
-```text
-✅ Auth Handler:          2/2 tests passing
-✅ Category Handler:      2/2 tests passing  
-✅ Thread Handler:        5/5 tests passing
-✅ Post Handler:          1/1 tests passing
-✅ User Handler:          2/2 tests passing
-✅ Reaction Handler:      1/1 tests passing
-✅ Moderation Log Handler: 1/1 tests passing
-
-Total: 14/14 tests passing (100% success rate)
-```
-
-Run tests with:
-
-```bash
-go test ./... -v
-```
-
-## 🚀 Performance Metrics
-
-### Response Time Improvements
-
-- **Thread Listings**: ~70% faster (eliminated multiple COUNT queries)
-- **User Profiles**: ~90% faster (denormalized counts)
-- **Category Pages**: ~80% faster (cached thread/post counts)  
-- **Forum Statistics**: ~95% faster (denormalized data)
-
-### Database Efficiency
-
-- **Query Reduction**: 5-7 queries → 1-2 queries per thread listing
-- **Payload Size**: 30-50% smaller responses with DTOs
-- **Index Usage**: Strategic indexes on common filter/sort columns
-- **Memory Usage**: Optimized preloading and selective data fetching
-
-## 🛠️ Getting Started
-
-### Prerequisites
-
-- Go 1.21+
-- PostgreSQL (via Supabase)
-- Environment variables configured
-
-### Installation
-
-1. Clone the repository
-2. Install dependencies:
-
-   ```bash
-   go mod download
-   ```
-
-3. Set up environment variables:
-
-   ```bash
-   export SUPABASE_HOST="your-supabase-host"
-   export SUPABASE_USER="your-username"
-   export SUPABASE_PASSWORD="your-password"
-   export SUPABASE_DB="your-database-name"
-   export JWT_SECRET="your-jwt-secret"
-   ```
-
-4. Run the application:
-
-   ```bash
-   go run cmd/main.go
-   ```
-
-### Development
-
-- **Build**: `go build ./...`
-- **Test**: `go test ./... -v`
-- **Format**: `go fmt ./...`
-- **Lint**: `golangci-lint run`
-
-## 📊 Database Optimizations
-
-### Indexes Applied
-
-The following indexes are recommended for production (see `database_optimizations.go`):
-
-- Composite indexes for common queries
-- Full-text search indexes for content
-- Partial indexes for active content filtering
-- Unique constraints for data integrity
-
-### Monitoring Recommendations
-
-- Query performance monitoring
-- Slow query identification  
-- Connection pool optimization
-- Cache hit rate tracking
-
-## 🔮 Future Enhancements
-
-### Planned Features
-
-- **Advanced Search**: Full-text search with ranking
-- **File Uploads**: Image and attachment support
-- **Rate Limiting**: API request throttling
-- **Caching Layer**: Redis integration for frequently accessed data
-
-### Scalability Roadmap
-
-- **Microservices**: Split into domain-specific services
-- **Event Sourcing**: Audit trail and state reconstruction
-- **CQRS**: Separate read/write operations
-- **Horizontal Scaling**: Database sharding strategies
-
----
-
-Built with ❤️ for high-performance forum applications
+None of these need Docker.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `DATABASE_URL` | required | Postgres URL |
+| `PORT` | `8080` | |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `REDIS_URL` | none | Shares cache and rate limits between instances |
+| `PROXY_SECRET` | none | Lets the web server pass on the visitor's address in `X-Client-IP` |
+| `METRICS_TOKEN` | none | Protects `/metrics` |
+
+A `.env` file is optional; see [`.env.example`](.env.example). Invalid settings stop the process with a
+message naming each one.
+
+Operational endpoints: `/healthz` (process is up), `/readyz` (database answers), `/metrics` (Prometheus).
+
+## Packages
+
+| | |
+| --- | --- |
+| `cmd/api`, `cmd/dev`, `cmd/seed` | Entry points |
+| `internal/server` | Routes, middleware and handlers. The only package that knows HTTP |
+| `internal/policy` | Who may do what. Pure functions |
+| `internal/auth` | Session tokens and password hashing |
+| `internal/ratelimit` | Token buckets in memory or Redis |
+| `internal/cache` | Read-through cache in memory or Redis |
+| `internal/gate` | Caps how many expensive operations run at once |
+| `internal/views` | Buffered view counter |
+| `internal/redisx` | Redis client that fails fast |
+| `internal/database`, `internal/models` | Storage and API types; see [`docs/database.md`](../docs/database.md) |
+
+A request passes through: request ID, metrics and log → panic recovery → security headers → 10 s
+deadline → client rate limit → session → user rate limit → handler.
+
+## Decisions
+
+**Opaque session tokens, not JWTs.** Logging out or banning someone has to work immediately. That needs a
+lookup per request either way, so a signed token would add key management and buy nothing. The database
+holds only SHA-256 hashes; a slow hash is unnecessary for 256 random bits.
+
+**Login gives nothing away.** An unknown email is checked against a decoy hash, so it takes as long and
+answers the same as a wrong password. A ban is revealed only after the right password. Registration does
+say when an email is taken; hiding that would require sending email, which this project does not do.
+
+**bcrypt is limited to half the cores.** At cost 12 a login takes about 240 ms of CPU on an Apple M2. Excess
+logins wait up to 5 seconds, then get a 429, while the rest of the API keeps running.
+
+**At most 4 searches run at once.** A search costs tens of milliseconds of database CPU, other reads under one.
+Without a cap, too many searches occupy the whole connection pool and every page waits. Excess ones wait 2 seconds,
+then get a 429. Measurements: [`docs/performance.md`](../docs/performance.md).
+
+**Rate limiter locks last nanoseconds.** The original held one global mutex while the handler ran, so the
+API served one request at a time. In a benchmark of the limiter alone, with a 1 ms handler and 128 concurrent clients on an Apple M2 it managed
+884 requests/s; this one does about 114,000, which is what 128 clients can ask for. Buckets are spread
+over 64 locks and each is a single timestamp. With Redis the same algorithm runs as a Lua script.
+
+**Redis is optional at every moment.** If it fails, limits and cache continue in process memory, and a
+breaker skips it for 2 seconds at a time so an outage does not slow each request down. Limits never fail
+open; during an outage each instance enforces them separately.
+
+**Only two reads are cached**, the category list and the stats, for 30 seconds and until the next write.
+Everything else is an index lookup. There are no ETags, because the only client is the web server, whose
+fetch cache does not revalidate.
+
+**Views are buffered.** One client counts once per thread per 30 minutes, and counts are written in a batch
+every 5 seconds and at shutdown. A crash loses at most 5 seconds of views. Deduplication is per instance.
+
+**Client addresses need proof.** `X-Client-IP` counts only with the right `X-Proxy-Secret`, otherwise anyone
+could dodge the limits. IPv6 clients are grouped by /64. Requests that carry the secret but no address are
+page renders shared by all visitors, and are exempt from the read limit.
+
+**Moderation is audited by the policy, not by handlers.** `policy.On` returns deny, allow, or
+allow-and-audit, and the store writes the log entry in the same transaction as the change. Moderators
+acting on their own content are not logged, unless they delete a thread that others replied to.
+Locking freezes a thread: only moderators can edit its title or posts.

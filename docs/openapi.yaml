@@ -1,0 +1,490 @@
+openapi: 3.0.3
+info:
+  title: GeekHack Reimagined API
+  version: 1.0.0
+  description: |
+    Source of truth for the API. Frontend types are generated from this file and
+    the backend tests validate real responses against it, so drift fails CI.
+    The browser never calls this API directly: Next.js holds the session token in
+    an HttpOnly cookie and forwards it as a Bearer token.
+servers: [{ url: http://localhost:8080 }]
+tags: [{ name: auth }, { name: forum }, { name: users }, { name: moderation }]
+paths:
+  /api/auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RegisterRequest' } } } }
+      responses:
+        '201': { $ref: '#/components/responses/Session' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      security: [{ bearer: [] }]
+      responses:
+        '204': { description: Session revoked }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      security: [{ bearer: [] }]
+      responses:
+        '200': { description: Current user, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [auth]
+      operationId: updateMe
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signature]
+              properties: { signature: { type: string, maxLength: 200 } }
+      responses:
+        '200': { description: Current user, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/categories:
+    get:
+      tags: [forum]
+      operationId: listCategories
+      responses:
+        '200':
+          description: All categories in display order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { type: array, items: { $ref: '#/components/schemas/Category' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/categories/{slug}:
+    parameters: [{ $ref: '#/components/parameters/Slug' }]
+    get:
+      tags: [forum]
+      operationId: getCategory
+      responses:
+        '200': { description: Category, content: { application/json: { schema: { $ref: '#/components/schemas/Category' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/threads:
+    get:
+      tags: [forum]
+      operationId: listThreads
+      parameters:
+        - { name: category, in: query, description: Category slug. Pinned threads sort first only when set, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [active, new, top], default: active } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        '200': { description: Threads, content: { application/json: { schema: { $ref: '#/components/schemas/ThreadPage' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [forum]
+      operationId: createThread
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category_slug, title, content]
+              properties:
+                category_slug: { type: string }
+                title: { type: string, minLength: 3, maxLength: 140 }
+                content: { type: string, minLength: 1, maxLength: 20000 }
+      responses:
+        '201': { description: Thread, content: { application/json: { schema: { $ref: '#/components/schemas/Thread' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/threads/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [forum]
+      operationId: getThread
+      responses:
+        '200': { description: Thread, content: { application/json: { schema: { $ref: '#/components/schemas/Thread' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [forum]
+      operationId: updateThread
+      description: Author may set title. locked and pinned need moderator. Moderator changes are logged.
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 3, maxLength: 140 }
+                locked: { type: boolean }
+                pinned: { type: boolean }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: Thread, content: { application/json: { schema: { $ref: '#/components/schemas/Thread' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [forum]
+      operationId: deleteThread
+      description: Author (only while the thread has no replies) or moderator.
+      security: [{ bearer: [] }]
+      responses:
+        '204': { description: Deleted }
+        default: { $ref: '#/components/responses/Error' }
+  /api/threads/{id}/view:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [forum]
+      operationId: recordView
+      description: Beacon. Deduplicated per client and written in batches.
+      responses:
+        '204': { description: Accepted }
+        default: { $ref: '#/components/responses/Error' }
+  /api/threads/{id}/posts:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [forum]
+      operationId: listPosts
+      description: Ordered by post_number. The opening post is number 1. Deleted posts stay as tombstones with empty content, so page N is always numbers (N-1)*per_page+1 to N*per_page.
+      parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/PerPage' }]
+      responses:
+        '200': { description: Posts, content: { application/json: { schema: { $ref: '#/components/schemas/PostPage' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [forum]
+      operationId: createPost
+      security: [{ bearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PostContent' } } } }
+      responses:
+        '201': { description: Post, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/threads/{id}/my-reactions:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [forum]
+      operationId: listMyReactions
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: The caller's reactions in this thread
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [post_id, type]
+                      properties: { post_id: { type: integer, format: int64 }, type: { $ref: '#/components/schemas/ReactionType' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/posts/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [forum]
+      operationId: getPost
+      responses:
+        '200': { description: Post, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [forum]
+      operationId: updatePost
+      security: [{ bearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PostContent' } } } }
+      responses:
+        '200': { description: Post, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [forum]
+      operationId: deletePost
+      description: Author or moderator. Post 1 cannot be deleted (409); delete the thread.
+      security: [{ bearer: [] }]
+      responses:
+        '204': { description: Deleted }
+        default: { $ref: '#/components/responses/Error' }
+  /api/posts/{id}/reaction:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [forum]
+      operationId: setReaction
+      description: Idempotent. One reaction per user per post; a new type replaces the old one.
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties: { type: { $ref: '#/components/schemas/ReactionType' } }
+      responses:
+        '200': { description: New counts, content: { application/json: { schema: { $ref: '#/components/schemas/ReactionCounts' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [forum]
+      operationId: clearReaction
+      security: [{ bearer: [] }]
+      responses:
+        '200': { description: New counts, content: { application/json: { schema: { $ref: '#/components/schemas/ReactionCounts' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/users/{username}:
+    parameters: [{ $ref: '#/components/parameters/Username' }]
+    get:
+      tags: [users]
+      operationId: getUser
+      responses:
+        '200': { description: Public profile, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/users/{username}/threads:
+    parameters: [{ $ref: '#/components/parameters/Username' }, { $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/PerPage' }]
+    get:
+      tags: [users]
+      operationId: listUserThreads
+      responses:
+        '200': { description: 'Threads, newest first', content: { application/json: { schema: { $ref: '#/components/schemas/ThreadPage' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/users/{username}/ban:
+    parameters: [{ $ref: '#/components/parameters/Username' }]
+    put:
+      tags: [moderation]
+      operationId: setBan
+      description: Moderators may ban users; only admins may ban moderators. Banning revokes all sessions at once.
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [banned, reason]
+              properties: { banned: { type: boolean }, reason: { type: string, minLength: 1, maxLength: 500 } }
+      responses:
+        '204': { description: Applied }
+        default: { $ref: '#/components/responses/Error' }
+  /api/search:
+    get:
+      tags: [forum]
+      operationId: search
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { name: category, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        '200': { description: 'Ranked results, one per thread', content: { application/json: { schema: { $ref: '#/components/schemas/SearchPage' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/stats:
+    get:
+      tags: [forum]
+      operationId: getStats
+      responses:
+        '200': { description: Real counts, content: { application/json: { schema: { $ref: '#/components/schemas/Stats' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/moderation/log:
+    get:
+      tags: [moderation]
+      operationId: listModerationLog
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/PerPage' }]
+      responses:
+        '200': { description: Newest first, content: { application/json: { schema: { $ref: '#/components/schemas/ModerationPage' } } } }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    Slug: { name: slug, in: path, required: true, schema: { type: string } }
+    Username: { name: username, in: path, required: true, schema: { type: string } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+  responses:
+    Session: { description: Session, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, enum: [invalid_input, unauthenticated, forbidden, not_found, conflict, rate_limited, internal] }
+            message: { type: string, description: Safe to show to the user }
+            fields: { type: object, additionalProperties: { type: string }, description: Per-field messages for invalid_input and conflict }
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username: { type: string, pattern: '^[A-Za-z0-9_-]{3,24}$' }
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 72 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties: { email: { type: string }, password: { type: string } }
+    Session:
+      type: object
+      required: [token, expires_at, user]
+      properties:
+        token: { type: string }
+        expires_at: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/Me' }
+    Role: { type: string, enum: [user, moderator, admin] }
+    ReactionType: { type: string, enum: [like, love, laugh, thock], description: thock is the sound a good keyboard makes }
+    User:
+      type: object
+      required: [id, username, signature, role, joined_at, post_count, thread_count, reputation, banned]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        signature: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        joined_at: { type: string, format: date-time }
+        post_count: { type: integer }
+        thread_count: { type: integer }
+        reputation: { type: integer, description: Reactions received }
+        banned: { type: boolean }
+    Me:
+      allOf:
+        - { $ref: '#/components/schemas/User' }
+        - { type: object, required: [email], properties: { email: { type: string } } }
+    Author:
+      type: object
+      required: [id, username, role]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+    CategoryRef:
+      type: object
+      required: [slug, name]
+      properties: { slug: { type: string }, name: { type: string } }
+    Category:
+      type: object
+      required: [id, slug, name, description, thread_count, post_count, latest_thread]
+      properties:
+        id: { type: integer, format: int64 }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: string }
+        thread_count: { type: integer }
+        post_count: { type: integer }
+        latest_thread:
+          type: object
+          nullable: true
+          required: [id, title, last_activity_at, last_poster]
+          properties:
+            id: { type: integer, format: int64 }
+            title: { type: string }
+            last_activity_at: { type: string, format: date-time }
+            last_poster: { type: string }
+    Thread:
+      type: object
+      required: [id, title, excerpt, category, author, view_count, reply_count, post_count, reaction_count, locked, pinned, created_at, last_activity_at, last_poster]
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string }
+        excerpt: { type: string, description: 'First ~160 characters of the opening post, markdown stripped' }
+        category: { $ref: '#/components/schemas/CategoryRef' }
+        author: { $ref: '#/components/schemas/Author' }
+        view_count: { type: integer }
+        reply_count: { type: integer, description: Visible replies }
+        post_count: { type: integer, description: Highest post_number including tombstones; use for paging }
+        reaction_count: { type: integer }
+        locked: { type: boolean }
+        pinned: { type: boolean }
+        created_at: { type: string, format: date-time }
+        last_activity_at: { type: string, format: date-time }
+        last_poster: { type: string }
+    ReactionCounts:
+      type: object
+      required: [like, love, laugh, thock]
+      properties: { like: { type: integer }, love: { type: integer }, laugh: { type: integer }, thock: { type: integer } }
+    PostContent:
+      type: object
+      required: [content]
+      properties: { content: { type: string, minLength: 1, maxLength: 20000, description: Markdown } }
+    Post:
+      type: object
+      required: [id, thread_id, post_number, content, author, author_signature, author_post_count, reactions, created_at, edited_at, deleted]
+      properties:
+        id: { type: integer, format: int64 }
+        thread_id: { type: integer, format: int64 }
+        post_number: { type: integer }
+        content: { type: string }
+        author: { $ref: '#/components/schemas/Author' }
+        author_signature: { type: string }
+        author_post_count: { type: integer }
+        reactions: { $ref: '#/components/schemas/ReactionCounts' }
+        created_at: { type: string, format: date-time }
+        edited_at: { type: string, format: date-time, nullable: true }
+        deleted: { type: boolean }
+    PageMeta:
+      type: object
+      required: [page, per_page, total, total_pages]
+      properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer }, total_pages: { type: integer } }
+    ThreadPage:
+      allOf:
+        - { $ref: '#/components/schemas/PageMeta' }
+        - { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/Thread' } } } }
+    PostPage:
+      allOf:
+        - { $ref: '#/components/schemas/PageMeta' }
+        - { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/Post' } } } }
+    SearchHit:
+      type: object
+      required: [thread, post_number, snippet]
+      properties:
+        thread: { $ref: '#/components/schemas/Thread' }
+        post_number: { type: integer, description: Best matching post }
+        snippet:
+          type: array
+          description: Plain text segments, never HTML
+          items:
+            type: object
+            required: [text, match]
+            properties: { text: { type: string }, match: { type: boolean } }
+    SearchPage:
+      allOf:
+        - { $ref: '#/components/schemas/PageMeta' }
+        - { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/SearchHit' } } } }
+    Stats:
+      type: object
+      required: [users, threads, posts, newest_user]
+      properties:
+        users: { type: integer }
+        threads: { type: integer }
+        posts: { type: integer }
+        newest_user: { type: string, nullable: true }
+    ModerationEntry:
+      type: object
+      required: [id, moderator, action, target, reason, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        moderator: { type: string }
+        action: { type: string, enum: [lock, unlock, pin, unpin, edit_thread, delete_thread, edit_post, delete_post, ban, unban] }
+        target: { type: string, description: Human-readable label }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+    ModerationPage:
+      allOf:
+        - { $ref: '#/components/schemas/PageMeta' }
+        - { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/ModerationEntry' } } } }

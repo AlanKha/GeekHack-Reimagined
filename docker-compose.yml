@@ -1,66 +1,64 @@
+# docker compose up --build  ->  a seeded site on http://localhost:3000
+# Local use only: these credentials are public. See docs/deploy.md for hosting.
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: geekhack
-      POSTGRES_PASSWORD: geekhack_dev_password
+      POSTGRES_PASSWORD: local-only
       POSTGRES_DB: geekhack
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U geekhack"]
-      interval: 5s
+      test: [CMD-SHELL, pg_isready -U geekhack -d geekhack]
+      interval: 2s
       timeout: 5s
-      retries: 5
+      retries: 30
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    volumes:
-      - redis_data:/data
+    command: [redis-server, --save, '', --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      test: [CMD, redis-cli, ping]
+      interval: 2s
       timeout: 5s
-      retries: 5
+      retries: 30
 
-  backend:
+  # Applies migrations and loads the demo content, then exits.
+  seed:
     build: ./backend
-    ports:
-      - "8080:8080"
-    dns:
-      - 8.8.8.8
-    environment:
-      DB_HOST: postgres
-      DB_USER: geekhack
-      DB_PASSWORD: geekhack_dev_password
-      DB_NAME: geekhack
-      DB_PORT: 5432
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-change-in-production}
+    image: geekhack-api
+    command: [/seed]
+    environment: &api-env
+      DATABASE_URL: postgres://geekhack:local-only@postgres:5432/geekhack?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      PROXY_SECRET: ${PROXY_SECRET:-local-only}
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      postgres: { condition: service_healthy }
 
-  frontend:
-    build:
-      context: ./frontend
-      args:
-        NEXT_PUBLIC_API_URL: http://backend:8080/api
+  api:
+    image: geekhack-api
+    pull_policy: never # built by the seed service
+    environment: *api-env
     ports:
-      - "3000:3000"
-    environment:
-      NEXT_PUBLIC_API_URL: http://backend:8080/api
+      - 127.0.0.1:8080:8080
     depends_on:
-      - backend
+      # Not required: on later runs seed finds existing data, changes nothing and exits 1.
+      seed: { condition: service_completed_successfully, required: false }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    environment:
+      API_URL: http://api:8080
+      PROXY_SECRET: ${PROXY_SECRET:-local-only}
+      SITE_URL: http://localhost:3000
+    ports:
+      - 127.0.0.1:3000:3000
+    depends_on:
+      api: { condition: service_started }
+    restart: unless-stopped
 
 volumes:
   postgres_data:
-  redis_data:

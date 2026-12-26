@@ -1,0 +1,29 @@
+# Render Blueprint for the API. Postgres is hosted elsewhere (Neon), because
+# Render's free database expires after 30 days. Steps: docs/deploy.md
+services:
+  - type: web
+    name: geekhack-api
+    runtime: docker
+    plan: free
+    region: virginia
+    rootDir: backend
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: DATABASE_URL
+        sync: false # asked for once, when the Blueprint is created
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: geekhack-redis, property: connectionString }
+      - key: PROXY_SECRET
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: LOG_LEVEL
+        value: info
+
+  - type: keyvalue
+    name: geekhack-redis
+    plan: free
+    region: virginia
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: [] # private network only

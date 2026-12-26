@@ -1,0 +1,8 @@
+extends: [recommended]
+rules:
+  operation-summary: off        # operationId already names each one
+  security-defined: off         # public endpoints are intentional
+  operation-4xx-response: off   # errors are declared once, as `default`
+  tag-description: off
+  info-license: off
+  no-server-example.com: off

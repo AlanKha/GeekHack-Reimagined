@@ -1,0 +1,191 @@
+/*
+ * Colours of real GMK keysets, from the plastic codes in docs/keysets.md. The desk is ours.
+ * `.ks-pick` follows the visitor's choice (see lib/theme-script.ts).
+ */
+.ks-pick,
+.ks-serika,
+:root[data-keyset='serika'] .ks-pick {
+  --desk: #ffcd00;
+  --on-desk: #241d00;
+  --case: #232425;
+  --alpha: #f3eddc;
+  --alpha-ink: #393b3b;
+  --mod: #ffcd00;
+  --mod-ink: #393b3b;
+  --accent: #393b3b;
+  --accent-ink: #f3eddc;
+  --face: #ffcd00;
+  --ink: #2b2c2c;
+}
+.ks-olivia,
+:root[data-keyset='olivia'] .ks-pick {
+  --desk: #efc6b8;
+  --on-desk: #33201b;
+  --case: #4a4848;
+  --alpha: #f5f1ea;
+  --alpha-ink: #303030;
+  --mod: #303030;
+  --mod-ink: #edbfad;
+  --accent: #edbfad;
+  --accent-ink: #303030;
+  --space: #edbfad;
+  --face: #edbfad;
+  --ink: #303030;
+}
+.ks-botanical,
+:root[data-keyset='botanical'] .ks-pick {
+  --desk: #92aca0;
+  --on-desk: #13241f;
+  --case: #dfe6e2;
+  --alpha: #e8eef3;
+  --alpha-ink: #5f7d70;
+  --mod: #3e5d58;
+  --mod-ink: #b9cdc3;
+  --accent: #92aca0;
+  --accent-ink: #2c4540;
+  --face: #3e5d58;
+  --ink: #e8eef3;
+}
+.ks-oblivion,
+:root[data-keyset='oblivion'] .ks-pick {
+  --desk: #ea4221;
+  --on-desk: #160402;
+  --case: #2b2c2d;
+  --alpha: #63696a;
+  --alpha-ink: #f3eddc;
+  --mod: #464746;
+  --mod-ink: #c8c3b8;
+  --accent: #464746;
+  --accent-ink: #ea4221;
+  --esc-ink: #ea4221;
+  --enter-ink: #93c247;
+  --row1: #ffac00;
+  --row2: #a698c5;
+  --row3: #93c247;
+  --row4: #4db4de;
+  --face: #464746;
+  --ink: #ffac00;
+}
+.ks-skeletor,
+:root[data-keyset='skeletor'] .ks-pick {
+  --desk: #5d437e;
+  --on-desk: #ffffff;
+  --case: #1d1726;
+  --alpha: #00a4a9;
+  --alpha-ink: #3a2657;
+  --mod: #7a5aa3;
+  --mod-ink: #7be3e6;
+  --accent: #689b34;
+  --accent-ink: #24143a;
+  --esc: #f8c200;
+  --esc-ink: #5d437e;
+  --face: #00a4a9;
+  --ink: #1f1233;
+}
+.ks-nautilus,
+:root[data-keyset='nautilus'] .ks-pick {
+  --desk: #a9cdea;
+  --on-desk: #15233f;
+  --case: #5c7ba6;
+  --alpha: #1b4a8a;
+  --alpha-ink: #5fe0e4;
+  --mod: #1f2a44;
+  --mod-ink: #f0b41e;
+  --accent: #f0b41e;
+  --accent-ink: #1f2a44;
+  --face: #1b365d;
+  --ink: #f0b41e;
+}
+.ks-camping,
+:root[data-keyset='camping'] .ks-pick {
+  --desk: #3f5f43;
+  --on-desk: #ffffff;
+  --case: #2a2624;
+  --alpha: #f1e7d6;
+  --alpha-ink: #4b6d4b;
+  --mod: #5b7c5b;
+  --mod-ink: #f1e7d6;
+  --accent: #5b7c5b;
+  --accent-ink: #f1e7d6;
+  --esc: #733636;
+  --esc-ink: #f1e7d6;
+  --arrow: #733636;
+  --face: #733636;
+  --ink: #f1e7d6;
+}
+.ks-taro,
+:root[data-keyset='taro'] .ks-pick {
+  --desk: #d3bfe2;
+  --on-desk: #170b19;
+  --case: #f4eef8;
+  --alpha: #a083b6;
+  --alpha-ink: #170b19;
+  --mod: #2a1730;
+  --mod-ink: #c3a9d6;
+  --accent: #1fb8bd;
+  --accent-ink: #170b19;
+  --face: #83669a;
+  --ink: #ffffff;
+}
+.ks-hyperfuse,
+:root[data-keyset='hyperfuse'] .ks-pick {
+  --desk: #00a4a9;
+  --on-desk: #07191a;
+  --case: #ececec;
+  --alpha: #d5d8d6;
+  --alpha-ink: #5d437e;
+  --mod: #727474;
+  --mod-ink: #74e6ea;
+  --accent: #00a4a9;
+  --accent-ink: #3b2458;
+  --arrow: #5d437e;
+  --face: #d5d8d6;
+  --ink: #5d437e;
+}
+.ks-metropolis,
+:root[data-keyset='metropolis'] .ks-pick {
+  --desk: #3cdbc0;
+  --on-desk: #081f2c;
+  --case: #24527a;
+  --alpha: #10303f;
+  --alpha-ink: #3cdbc0;
+  --mod: #081f2c;
+  --mod-ink: #f1be48;
+  --accent: #3cdbc0;
+  --accent-ink: #081f2c;
+  --esc: #f1be48;
+  --esc-ink: #081f2c;
+  --fn: #e03c31;
+  --row3: #ff6a5e;
+  --row4: #ff6a5e;
+  --face: #10303f;
+  --ink: #3cdbc0;
+}
+.ks-necro,
+:root[data-keyset='necro'] .ks-pick {
+  --desk: #253348;
+  --on-desk: #e6f4dc;
+  --case: #9aa7ad;
+  --alpha: #e6f4dc;
+  --alpha-ink: #717d83;
+  --mod: #717d83;
+  --mod-ink: #c5f0f1;
+  --accent: #93d0d2;
+  --accent-ink: #253348;
+  --face: #e6f4dc;
+  --ink: #253348;
+}
+.ks-samurai,
+:root[data-keyset='samurai'] .ks-pick {
+  --desk: #d8b678;
+  --on-desk: #25141a;
+  --case: #1b1c1e;
+  --alpha: #7a2440;
+  --alpha-ink: #e2c188;
+  --mod: #25282a;
+  --mod-ink: #d1ac6a;
+  --accent: #c9a566;
+  --accent-ink: #651d32;
+  --face: #651d32;
+  --ink: #e2c188;
+}

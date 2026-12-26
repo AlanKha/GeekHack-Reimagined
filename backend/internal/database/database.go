@@ -1,265 +1,171 @@
 package database
 
 import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"time"
 
-	"github.com/AlanKha/GeekHack-Reimagined/backend/internal/models"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"os"
+	"gorm.io/gorm/logger"
 )
 
-// DBClient holds the database connection
-type DBClient struct {
-	DB *gorm.DB
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+// Pool limits. Transactions here take a few milliseconds, so a small pool is
+// faster than a large one: beyond a few connections per core Postgres only
+// gains contention. Several API replicas still fit in max_connections = 100.
+const (
+	maxOpenConns    = 25
+	connMaxIdleTime = 5 * time.Minute
+	connMaxLifetime = 30 * time.Minute
+)
+
+// Server-side limits that apply when the caller's context has no deadline, or
+// when the process dies while it holds locks.
+var sessionParams = map[string]string{
+	"application_name":                    "geekhack",
+	"timezone":                            "UTC",
+	"statement_timeout":                   "10s",
+	"lock_timeout":                        "5s",
+	"idle_in_transaction_session_timeout": "15s",
+	"jit":                                 "off", // compiling costs more than these short queries
+	"random_page_cost":                    "1.1", // the default of 4 describes spinning disks
 }
 
-// NewDBClient creates a new database client
-func NewDBClient() (Datastore, error) {
-	// Use local PostgreSQL configuration instead of Supabase
-	dbHost := os.Getenv("DB_HOST")
-	dbUser := os.Getenv("DB_USER")
-	dbPassword := os.Getenv("DB_PASSWORD")
-	dbName := os.Getenv("DB_NAME")
-	dbPort := os.Getenv("DB_PORT")
+// DB implements Store on Postgres.
+type DB struct {
+	gorm *gorm.DB
+	sql  *sql.DB
+}
 
-	// Default to local development values if not set
-	if dbHost == "" {
-		dbHost = "localhost"
-	}
-	if dbUser == "" {
-		dbUser = "geekhack"
-	}
-	if dbPassword == "" {
-		dbPassword = "geekhack_dev_password"
-	}
-	if dbName == "" {
-		dbName = "geekhack"
-	}
-	if dbPort == "" {
-		dbPort = "5432"
-	}
+var _ Store = (*DB)(nil)
 
-	// Use sslmode=disable for local development
-	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%s sslmode=disable",
-		dbHost, dbUser, dbPassword, dbName, dbPort)
-
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+// Open connects and verifies the connection. It does not migrate.
+func Open(ctx context.Context, url string) (*DB, error) {
+	cfg, err := pgx.ParseConfig(url)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse database url: %w", err)
 	}
+	for k, v := range sessionParams {
+		if _, set := cfg.RuntimeParams[k]; !set {
+			cfg.RuntimeParams[k] = v
+		}
+	}
+	pool := stdlib.OpenDB(*cfg, stdlib.OptionAfterConnect(scanTimesAsUTC))
+	pool.SetMaxOpenConns(maxOpenConns)
+	pool.SetMaxIdleConns(maxOpenConns)
+	pool.SetConnMaxIdleTime(connMaxIdleTime)
+	pool.SetConnMaxLifetime(connMaxLifetime)
 
-	fmt.Println("Connection Opened to Database")
-
-	// Configure connection pool for optimal performance
-	sqlDB, err := db.DB()
+	if err := pool.PingContext(ctx); err != nil {
+		_ = pool.Close()
+		return nil, fmt.Errorf("connect to database: %w", err)
+	}
+	g, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{
+		Logger:                 logger.Discard, // errors are returned, and the API logs them with the request
+		SkipDefaultTransaction: true,           // multi-statement writes open their own
+	})
 	if err != nil {
-		return nil, err
+		_ = pool.Close()
+		return nil, fmt.Errorf("open gorm: %w", err)
 	}
+	return &DB{gorm: g, sql: pool}, nil
+}
 
-	// SetMaxIdleConns sets the maximum number of connections in the idle connection pool
-	sqlDB.SetMaxIdleConns(10)
+func scanTimesAsUTC(_ context.Context, conn *pgx.Conn) error {
+	conn.TypeMap().RegisterType(&pgtype.Type{
+		Name: "timestamptz", OID: pgtype.TimestamptzOID,
+		Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
+	})
+	return nil
+}
 
-	// SetMaxOpenConns sets the maximum number of open connections to the database
-	sqlDB.SetMaxOpenConns(100)
-
-	// SetConnMaxLifetime sets the maximum amount of time a connection may be reused
-	sqlDB.SetConnMaxLifetime(time.Hour)
-
-	// SetConnMaxIdleTime sets the maximum amount of time a connection may be idle
-	sqlDB.SetConnMaxIdleTime(10 * time.Minute)
-
-	fmt.Println("Connection Pool Configured (MaxIdle: 10, MaxOpen: 100)")
-	err = db.AutoMigrate(
-		&models.User{},
-		&models.Category{},
-		&models.Thread{},
-		&models.Post{},
-		&models.Reaction{},
-		&models.ModerationLog{},
-		&models.UserSession{},
-	)
+// Migrate applies pending migrations. A Postgres advisory lock makes it safe
+// for several replicas to call it at the same time.
+func Migrate(ctx context.Context, url string) (err error) {
+	// A separate connection, because migrations may outlast statement_timeout.
+	pool, err := sql.Open("pgx", url)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("open database: %w", err)
 	}
-	fmt.Println("Database Migrated")
+	defer func() { err = errors.Join(err, pool.Close()) }()
 
-	return &DBClient{DB: db}, nil
-}
-
-// CreateUser creates a new user
-func (c *DBClient) CreateUser(user *models.User) error {
-	return c.DB.Create(user).Error
-}
-
-// GetUserByEmail retrieves a user by email
-func (c *DBClient) GetUserByEmail(email string) (*models.User, error) {
-	var user models.User
-	result := c.DB.First(&user, "email = ?", email)
-	return &user, result.Error
-}
-
-// CreateThread creates a new thread
-func (c *DBClient) CreateThread(thread *models.Thread) error {
-	return c.DB.Create(thread).Error
-}
-
-// GetThreads retrieves all threads (deprecated - use GetThreadsPaginated)
-func (c *DBClient) GetThreads() ([]models.Thread, error) {
-	var threads []models.Thread
-	result := c.DB.Preload("User").Find(&threads)
-	return threads, result.Error
-}
-
-// GetThreadsPaginated retrieves threads with pagination and optional filtering
-func (c *DBClient) GetThreadsPaginated(pagination models.PaginationParams, categoryID *uint) ([]models.Thread, int64, error) {
-	var threads []models.Thread
-	var total int64
-
-	query := c.DB.Model(&models.Thread{})
-
-	// Filter by category if provided
-	if categoryID != nil {
-		query = query.Where("category_id = ?", *categoryID)
+	files, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		return err
 	}
-
-	// Count total before pagination
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, err
+	locker, err := lock.NewPostgresSessionLocker(lock.WithLockTimeout(1, 300)) // retry every second for 5 minutes
+	if err != nil {
+		return err
 	}
-
-	// Apply pagination and sorting (newest first, pinned threads at top)
-	result := query.
-		Order("pinned DESC, last_activity DESC").
-		Offset(pagination.Offset()).
-		Limit(pagination.Limit()).
-		Preload("User").
-		Find(&threads)
-
-	return threads, total, result.Error
-}
-
-// GetThreadByID retrieves a thread by ID
-func (c *DBClient) GetThreadByID(id uint) (*models.Thread, error) {
-	var thread models.Thread
-	result := c.DB.Preload("User").Preload("Posts.User").First(&thread, id)
-	return &thread, result.Error
-}
-
-// UpdateThread updates a thread
-func (c *DBClient) UpdateThread(thread *models.Thread) error {
-	return c.DB.Save(thread).Error
-}
-
-// DeleteThread deletes a thread
-func (c *DBClient) DeleteThread(thread *models.Thread) error {
-	return c.DB.Delete(thread).Error
-}
-
-// CreatePost creates a new post
-func (c *DBClient) CreatePost(post *models.Post) error {
-	return c.DB.Create(post).Error
-}
-
-// GetPostByID retrieves a post by ID
-func (c *DBClient) GetPostByID(id uint) (*models.Post, error) {
-	var post models.Post
-	result := c.DB.Preload("User").First(&post, id)
-	return &post, result.Error
-}
-
-// UpdatePost updates a post
-func (c *DBClient) UpdatePost(post *models.Post) error {
-	return c.DB.Save(post).Error
-}
-
-// DeletePost deletes a post
-func (c *DBClient) DeletePost(post *models.Post) error {
-	return c.DB.Delete(post).Error
-}
-
-// GetUserByID retrieves a user by ID
-func (c *DBClient) GetUserByID(id uint) (*models.User, error) {
-	var user models.User
-	result := c.DB.First(&user, id)
-	return &user, result.Error
-}
-
-// UpdateUser updates a user
-func (c *DBClient) UpdateUser(user *models.User) error {
-	return c.DB.Save(user).Error
-}
-
-// CreateCategory creates a new category
-func (c *DBClient) CreateCategory(category *models.Category) error {
-	return c.DB.Create(category).Error
-}
-
-// GetCategories retrieves all categories
-func (c *DBClient) GetCategories() ([]models.Category, error) {
-	var categories []models.Category
-	result := c.DB.Find(&categories)
-	return categories, result.Error
-}
-
-// GetCategoryByID retrieves a category by ID
-func (c *DBClient) GetCategoryByID(id uint) (*models.Category, error) {
-	var category models.Category
-	result := c.DB.First(&category, id)
-	return &category, result.Error
-}
-
-// UpdateCategory updates a category
-func (c *DBClient) UpdateCategory(category *models.Category) error {
-	return c.DB.Save(category).Error
-}
-
-// DeleteCategory deletes a category
-func (c *DBClient) DeleteCategory(category *models.Category) error {
-	return c.DB.Delete(category).Error
-}
-
-// CreateReaction creates a new reaction
-func (c *DBClient) CreateReaction(reaction *models.Reaction) error {
-	return c.DB.Create(reaction).Error
-}
-
-// GetReactionsByPostID retrieves all reactions for a post
-func (c *DBClient) GetReactionsByPostID(postID uint) ([]models.Reaction, error) {
-	var reactions []models.Reaction
-	result := c.DB.Find(&reactions, "post_id = ?", postID)
-	return reactions, result.Error
-}
-
-// CreateModerationLog creates a new moderation log
-func (c *DBClient) CreateModerationLog(moderationLog *models.ModerationLog) error {
-	return c.DB.Create(moderationLog).Error
-}
-
-// GetModerationLogs retrieves all moderation logs (deprecated - use GetModerationLogsPaginated)
-func (c *DBClient) GetModerationLogs() ([]models.ModerationLog, error) {
-	var moderationLogs []models.ModerationLog
-	result := c.DB.Find(&moderationLogs)
-	return moderationLogs, result.Error
-}
-
-// GetModerationLogsPaginated retrieves moderation logs with pagination
-func (c *DBClient) GetModerationLogsPaginated(pagination models.PaginationParams) ([]models.ModerationLog, int64, error) {
-	var moderationLogs []models.ModerationLog
-	var total int64
-
-	// Count total
-	if err := c.DB.Model(&models.ModerationLog{}).Count(&total).Error; err != nil {
-		return nil, 0, err
+	provider, err := goose.NewProvider(goose.DialectPostgres, pool, files, goose.WithSessionLocker(locker))
+	if err != nil {
+		return fmt.Errorf("load migrations: %w", err)
 	}
+	if _, err := provider.Up(ctx); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	return nil
+}
 
-	// Apply pagination and sorting (newest first)
-	result := c.DB.
-		Order("created_at DESC").
-		Offset(pagination.Offset()).
-		Limit(pagination.Limit()).
-		Find(&moderationLogs)
+// SQL exposes the pool for seeding and for checks that go beyond Store.
+func (db *DB) SQL() *sql.DB { return db.sql }
 
-	return moderationLogs, total, result.Error
+func (db *DB) Ping(ctx context.Context) error { return db.sql.PingContext(ctx) }
+
+func (db *DB) Close() error { return db.sql.Close() }
+
+// tx runs fn in a READ COMMITTED transaction. Each statement therefore sees
+// everything committed before it started, which is what the lock-then-read
+// pattern in the write methods relies on.
+func (db *DB) tx(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	return mapError(db.gorm.WithContext(ctx).Transaction(fn))
+}
+
+// mapError turns driver errors into the package's sentinel errors.
+func mapError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		switch {
+		case pg.ConstraintName == "users_username_lower_key":
+			return ErrUsernameTaken
+		case pg.ConstraintName == "users_email_lower_key":
+			return ErrEmailTaken
+		case pg.Code == "23503": // foreign_key_violation: a referenced row does not exist
+			return ErrNotFound
+		}
+	}
+	return err
+}
+
+// WriteMigrations writes every migration to w in order. Tests hash it to tell
+// whether a cached template database is current.
+func WriteMigrations(w io.Writer) error {
+	return fs.WalkDir(migrationFiles, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := migrationFiles.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(b)
+		return err
+	})
 }
