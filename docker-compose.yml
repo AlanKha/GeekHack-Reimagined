@@ -2,7 +2,7 @@
 # Local use only: these credentials are public. See docs/deploy.md for hosting.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: geekhack
       POSTGRES_PASSWORD: local-only
@@ -16,7 +16,7 @@ services:
       retries: 30
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     command: [redis-server, --save, '', --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
     healthcheck:
       test: [CMD, redis-cli, ping]
